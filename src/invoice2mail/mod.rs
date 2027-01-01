@@ -15,6 +15,7 @@ mod state;
 mod tests;
 mod workflow;
 
+use crate::prompt::Prompt;
 use config::Config;
 
 #[derive(Parser)]
@@ -124,14 +125,14 @@ impl Request {
         })
     }
 
-    pub async fn execute(&self) -> anyhow::Result<bool> {
+    pub async fn execute(&self, user: Option<&dyn Prompt>) -> anyhow::Result<bool> {
         match self.command {
-            Command::Run | Command::Download | Command::Send => workflow::run(self).await,
+            Command::Run | Command::Download | Command::Send => workflow::run(self, user).await,
             Command::Resolve { id, sent, .. } => delivery::resolve(self, id, sent).await,
-            Command::Resend { id, yes } => delivery::resend(self, id, yes).await,
+            Command::Resend { id, yes } => delivery::resend(self, id, yes, user).await,
             Command::Status { list } => report::status(self, list).await,
             Command::Outbox => report::outbox(self).await,
-            Command::TestMail => mail::test(self).await,
+            Command::TestMail => mail::test(self, user).await,
         }
     }
 }

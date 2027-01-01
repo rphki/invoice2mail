@@ -72,6 +72,7 @@ impl Key {
 
     fn access<T: Send + 'static>(
         &self,
+        unattended: bool,
         action: impl FnOnce(Entry) -> anyhow::Result<T> + Send + 'static,
     ) -> anyhow::Result<T> {
         let key = self.clone();
@@ -87,7 +88,7 @@ impl Key {
             let entry = Entry::new(key.service, &key.account).map_err(|_| anyhow!(UNLOCK))?;
             action(entry)
         };
-        if crate::tty::require().is_ok() {
+        if !unattended {
             operation()
         } else {
             let start = Instant::now();
@@ -101,11 +102,15 @@ pub trait Store {
     fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()>;
 }
 
-pub struct Native;
+/// The operating system's keyring. Somebody can answer its unlock dialog unless
+/// the run is unattended.
+pub struct Native {
+    pub unattended: bool,
+}
 
 impl Store for Native {
     fn read(&self, key: &Key) -> anyhow::Result<Option<SecretString>> {
-        key.access(|entry| match entry.get_password() {
+        key.access(self.unattended, |entry| match entry.get_password() {
             Ok(value) => Ok(Some(SecretString::from(value))),
             Err(KeyringError::NoEntry) => Ok(None),
             Err(_) => bail!("{UNLOCK}"),
@@ -114,7 +119,7 @@ impl Store for Native {
 
     fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()> {
         let value = value.clone();
-        key.access(move |entry| {
+        key.access(self.unattended, move |entry| {
             entry
                 .set_password(value.expose_secret())
                 .map_err(|_| anyhow!(UNLOCK))

@@ -12,6 +12,7 @@ use tokio_rustls::rustls::{ServerConfig, crypto::aws_lc_rs, pki_types::PrivatePk
 use super::*;
 use crate::invoice2mail::config::Encryption;
 use crate::keystore::{Key, Memory, Store};
+use crate::prompt::{Prompt, fake::Answers};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Final {
@@ -333,7 +334,9 @@ async fn only_a_verified_password_reaches_the_keyring() {
             .unwrap()
             .map(|p| p.expose_secret().to_owned())
     };
-    let run = |store, prompt| Mailer::with(&server.mail, store, prompt, server.trusted());
+    let wrong_user = Answers::new("unused", "bad");
+    let user = Answers::new("good", "good");
+    let run = |store, user| Mailer::with(&server.mail, store, user, server.trusted());
 
     let mut background = run(Memory::default(), None);
     let error = background.ready().await.unwrap_err().to_string();
@@ -345,25 +348,21 @@ async fn only_a_verified_password_reaches_the_keyring() {
     assert!(error.contains("rejected") && !error.contains("sensitive-marker"));
     assert_eq!(saved(&rejected).unwrap(), "old");
 
-    let mut wrong = run(server.store("old"), Some(|_| Ok("bad".to_owned().into())));
+    let mut wrong = run(server.store("old"), Some(&wrong_user as &dyn Prompt));
     assert!(wrong.ready().await.is_err());
     assert_eq!(saved(&wrong).unwrap(), "old");
 
-    let replace = |rejected: bool| {
-        assert!(rejected);
-        Ok("good".to_owned().into())
-    };
-    let mut replaced = run(server.store("old"), Some(replace));
+    let mut replaced = run(server.store("old"), Some(&user));
     replaced.ready().await.unwrap();
     assert_eq!(saved(&replaced).unwrap(), "good");
 
-    let first = |rejected: bool| {
-        assert!(!rejected);
-        Ok("good".to_owned().into())
-    };
-    let mut fresh = run(Memory::default(), Some(first));
+    let mut fresh = run(Memory::default(), Some(&user));
     fresh.ready().await.unwrap();
     assert_eq!(saved(&fresh).unwrap(), "good");
+    assert_eq!(
+        *user.asked.lock().unwrap(),
+        ["Smtp { rejected: true }", "Smtp { rejected: false }"]
+    );
 }
 
 #[tokio::test]

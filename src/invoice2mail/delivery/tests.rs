@@ -7,6 +7,7 @@ use anyhow::anyhow;
 use super::*;
 use crate::invoice2mail::state::{ArchiveRecord, Delivery, Reader};
 use crate::invoice2mail::{Command, archive::Publication, workflow};
+use crate::prompt::fake::Answers;
 use crate::sources::SourceError;
 
 const PDF: &[u8] = b"%PDF-1.7\nfixture\n%%EOF";
@@ -242,11 +243,7 @@ async fn mail_commands_never_initialize_a_history() -> Result<()> {
     let mut post = Outbox::default();
     assert!(f.send(&mut post).await.is_err());
     assert!(resolve(&f.req, 1, true).await.is_err());
-    assert!(
-        resend_with(&f.req, 1, &mut post, |_| Ok(true))
-            .await
-            .is_err()
-    );
+    assert!(resend_with(&f.req, 1, true, None, &mut post).await.is_err());
     assert_eq!(fs::read_dir(&f.root)?.count(), 0);
     Ok(())
 }
@@ -279,32 +276,32 @@ async fn resend_processes_only_the_confirmed_invoice() -> Result<()> {
     assert!(f.send(&mut post).await?);
     let sent_at = f.rows().await?[0].sent_at;
     f.archive("o2-work", &["2026-08-01"], false).await?;
+    assert!(resend_with(&f.req, 2, true, None, &mut post).await.is_err());
+
+    let mut user = Answers::new("", "");
+    user.confirm = false;
+    assert!(!resend_with(&f.req, 1, false, Some(&user), &mut post).await?);
+    assert_eq!(
+        *user.asked.lock().unwrap(),
+        [format!("Send invoice 20260701 again to {TO}?")]
+    );
+    // Nobody can confirm an unattended resend.
     assert!(
-        resend_with(&f.req, 2, &mut post, |_| panic!("not sent yet"))
+        resend_with(&f.req, 1, false, None, &mut post)
             .await
             .is_err()
     );
-
-    assert!(!resend_with(&f.req, 1, &mut post, |_| Ok(false)).await?);
     assert_eq!(f.rows().await?[0].mail_status, Status::Sent);
 
     f.req.config.accounts[1].send_mail = false;
-    assert!(
-        resend_with(&f.req, 1, &mut post, |_| Ok(true))
-            .await
-            .is_err()
-    );
+    assert!(resend_with(&f.req, 1, true, None, &mut post).await.is_err());
     assert_eq!(f.rows().await?[0].mail_status, Status::Sent);
     f.req.config.accounts[1].send_mail = true;
     assert_eq!(post.sent.len(), 1);
 
     post.outcomes = [Outcome::Rejected(451)].into();
-    let confirm = |row: &Invoice| {
-        assert_eq!(row.number, "20260701");
-        assert_eq!(row.recipient.as_deref(), Some(TO));
-        Ok(true)
-    };
-    assert!(!resend_with(&f.req, 1, &mut post, confirm).await?);
+    user.confirm = true;
+    assert!(!resend_with(&f.req, 1, false, Some(&user), &mut post).await?);
     let rows = f.rows().await?;
     assert_eq!(rows[0].mail_status, Status::Pending);
     assert_eq!(rows[0].sent_at, sent_at);

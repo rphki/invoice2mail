@@ -5,16 +5,17 @@ use super::download::{self, Download};
 use super::mail::{Mailer, Post};
 use super::state::{History, Reader, Writer};
 use super::{Command, Request, delivery, notify};
+use crate::prompt::Prompt;
+use crate::shutdown;
 use crate::sources::SourceError;
-use crate::{shutdown, tty};
 
-pub(super) async fn run(req: &Request) -> Result<bool> {
-    let mut post = req.config.mail.as_ref().map(Mailer::new);
+pub(super) async fn run(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
+    let mut post = req.config.mail.as_ref().map(|mail| Mailer::new(mail, user));
     run_with(
         req,
-        async |job, history| download::portal(req.dry_run, job, history).await,
+        async |job, history| download::portal(req.dry_run, user, job, history).await,
         &mut post,
-        tty::require().is_err(),
+        user.is_none(),
     )
     .await
 }
@@ -29,7 +30,7 @@ async fn open(config: &Config, dry_run: bool, create: bool) -> Result<History> {
     })
 }
 
-/// Downloads first, then delivers, under one writer lock. Without a terminal, a
+/// Downloads first, then delivers, under one writer lock. An unattended
 /// failed run or send reports its problems in one email.
 pub(super) async fn run_with(
     req: &Request,
@@ -39,7 +40,7 @@ pub(super) async fn run_with(
 ) -> Result<bool> {
     let downloads = matches!(req.command, Command::Run | Command::Download);
     let sends = matches!(req.command, Command::Run | Command::Send);
-    // Only these commands may contact SMTP. A terminal shows the errors itself.
+    // Only these commands may contact SMTP. Somebody present sees the errors.
     let alert = req
         .config
         .mail

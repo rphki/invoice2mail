@@ -31,7 +31,9 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 6. Directly before submission the row becomes `sending`. The reply decides between `sent`, `pending` and `uncertain`. If a state update fails, sending stops and the next writer marks the row as uncertain.
 7. If an unattended `run` or `send` fails, `notify.rs` sends one summary directly. It is not queued. An interrupt or an unreliable state suppresses it. A second interrupt ends the process at once.
 
-Unattended means that standard input is not a terminal (`src/tty.rs`).
+## Questions to the user
+
+`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation.
 
 ## SMTP
 
@@ -92,7 +94,7 @@ Configuration and state default to `invoice2mail/config.toml` and `invoice2mail/
 
 ### Credentials
 
-The keyring opens on first access. Only a missing entry allows a prompt. In a background run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On first use, `src/keystore.rs` registers the platform store directly with `keyring-core`. [FIX-0001](change-specs/FIX-0001-platform-credential-stores.md) preserves the empty configuration previously passed by the `keyring` wrapper.
+The keyring opens on first access. Only a missing entry allows a prompt and a supplied prompt. In an unattended run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On first use, `src/keystore.rs` registers the platform store directly with `keyring-core`. [FIX-0001](change-specs/FIX-0001-platform-credential-stores.md) preserves the empty configuration previously passed by the `keyring` wrapper.
 
 | Platform | Native store | Dependency |
 |---|---|---|

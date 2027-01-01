@@ -4,6 +4,7 @@ use lettre::message::{Attachment, MultiPart, SinglePart, header::ContentType};
 
 use super::Request;
 use super::config::Mail;
+use crate::prompt::Prompt;
 
 mod smtp;
 #[cfg(test)]
@@ -96,9 +97,9 @@ pub fn compose(
     })
 }
 
-pub(super) async fn test(req: &Request) -> Result<bool> {
+pub(super) async fn test(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
     let mail = req.config.mail.as_ref().context("Missing [mail] section")?;
-    test_with(mail, &mut Mailer::new(mail)).await
+    test_with(mail, &mut Mailer::new(mail, user)).await
 }
 
 async fn test_with(mail: &Mail, post: &mut impl Post) -> Result<bool> {

@@ -7,8 +7,9 @@ use super::archive;
 use super::config::{Config, Mail};
 use super::mail::{self, Encoded, Mailer, Outcome, Pdf, Post};
 use super::state::{Event, History, Invoice, Status, Writer};
+use crate::prompt::Prompt;
+use crate::shutdown;
 use crate::sources::SourceKind;
-use crate::{shutdown, tty};
 
 /// Checks a queued invoice against the current configuration. The recipient
 /// was fixed when the invoice was archived. Never redirect it.
@@ -185,33 +186,22 @@ pub(super) async fn resolve(req: &Request, id: i64, sent: bool) -> Result<bool> 
     Ok(true)
 }
 
-pub(super) async fn resend(req: &Request, id: i64, yes: bool) -> Result<bool> {
-    let mut post = req.config.mail.as_ref().map(Mailer::new);
-    resend_with(req, id, &mut post, |row| {
-        if yes {
-            return Ok(true);
-        }
-        ensure!(
-            tty::require().is_ok(),
-            "Confirmation required. Use a terminal or pass --yes."
-        );
-        let question = format!(
-            "Send invoice {} again to {}?",
-            row.number.escape_default(),
-            row.recipient.as_deref().unwrap_or("-")
-        );
-        Ok(inquire::Confirm::new(&question)
-            .with_default(false)
-            .prompt()?)
-    })
-    .await
+pub(super) async fn resend(
+    req: &Request,
+    id: i64,
+    yes: bool,
+    user: Option<&dyn Prompt>,
+) -> Result<bool> {
+    let mut post = req.config.mail.as_ref().map(|mail| Mailer::new(mail, user));
+    resend_with(req, id, yes, user, &mut post).await
 }
 
 async fn resend_with(
     req: &Request,
     id: i64,
+    yes: bool,
+    user: Option<&dyn Prompt>,
     post: &mut impl Post,
-    confirm: impl FnOnce(&Invoice) -> Result<bool>,
 ) -> Result<bool> {
     let config = &req.config;
     let mut writer = Writer::existing(&config.state, &config.archive).await?;
@@ -225,9 +215,17 @@ async fn resend_with(
     if let Err(reason) = prepare(config, &row) {
         bail!("Invoice {id} not sent. {reason}");
     }
-    if !confirm(&row)? {
-        println!("Nothing was sent.");
-        return Ok(false);
+    if !yes {
+        let user = user.context("Confirmation required. Use a terminal or pass --yes.")?;
+        let question = format!(
+            "Send invoice {} again to {}?",
+            row.number.escape_default(),
+            row.recipient.as_deref().unwrap_or("-")
+        );
+        if !user.confirm(&question).await? {
+            println!("Nothing was sent.");
+            return Ok(false);
+        }
     }
     writer.transition(id, Event::Resend).await?;
     deliver(config, &mut writer, post, &[row]).await?;

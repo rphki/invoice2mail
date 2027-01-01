@@ -1,13 +1,42 @@
 use std::io::{self, IsTerminal};
 
-use anyhow::bail;
+use anyhow::{Context, Result};
+use async_trait::async_trait;
+use inquire::{Confirm, Password, PasswordDisplayMode};
+use secrecy::SecretString;
 
-pub fn require() -> anyhow::Result<()> {
-    if !io::stdin().is_terminal() {
-        bail!(
-            "interactive input required but stdin is not a TTY. Run the command interactively to set credentials or tokens"
-        );
+use crate::prompt::{Prompt, Secret};
+
+pub struct Terminal;
+
+impl Terminal {
+    /// Returns nothing if standard input is not a terminal, as in a scheduled job.
+    pub fn attached() -> Option<Self> {
+        io::stdin().is_terminal().then_some(Self)
+    }
+}
+
+// Reading blocks the thread. That is fine for a program with a single task.
+#[async_trait]
+impl Prompt for Terminal {
+    async fn secret(&self, secret: Secret<'_>) -> Result<SecretString> {
+        let (name, what, rejected) = match secret {
+            Secret::Portal { account, rejected } => (account, "password", rejected),
+            Secret::SmsCode { account } => (account, "SMS code", false),
+            Secret::Smtp { rejected } => ("mail", "SMTP password", rejected),
+        };
+        if rejected {
+            eprintln!("[{name}] {what} rejected. Enter a replacement.");
+        }
+        let raw = Password::new(&format!("[{name}] {what}:"))
+            .with_display_mode(PasswordDisplayMode::Hidden)
+            .without_confirmation()
+            .prompt()
+            .with_context(|| format!("Failed to read {what}"))?;
+        Ok(SecretString::from(raw))
     }
 
-    Ok(())
+    async fn confirm(&self, question: &str) -> Result<bool> {
+        Ok(Confirm::new(question).with_default(false).prompt()?)
+    }
 }

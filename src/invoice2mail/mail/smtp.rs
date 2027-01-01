@@ -9,24 +9,14 @@ use secrecy::{ExposeSecret, SecretString};
 use tokio::time::timeout;
 
 use super::{Encoded, MAX_MESSAGE, Outcome, Post};
-use crate::credentials::prompt_password;
 use crate::invoice2mail::config::{Encryption, Mail};
 use crate::keystore::{Key, Native, Store};
-use crate::tty;
+use crate::prompt::{Prompt, Secret};
 
 const CONNECT: Duration = Duration::from_secs(60);
 // RFC 5321 allows the server ten minutes for the reply that follows the data.
 const SUBMIT: Duration = Duration::from_secs(600);
 const GOODBYE: Duration = Duration::from_secs(5);
-
-type Prompt = fn(rejected: bool) -> Result<SecretString>;
-
-fn terminal(rejected: bool) -> Result<SecretString> {
-    if rejected {
-        eprintln!("[mail] SMTP password rejected. Enter a replacement.");
-    }
-    prompt_password("mail")
-}
 
 struct Session {
     connection: AsyncSmtpConnection,
@@ -49,17 +39,19 @@ fn describe(stage: &str, error: &Error) -> Refusal {
 pub struct Mailer<'a, S = Native> {
     mail: &'a Mail,
     pub(super) store: S,
-    prompt: Option<Prompt>,
+    user: Option<&'a dyn Prompt>,
     tls: TlsParametersBuilder,
     password: Option<SecretString>,
     session: Option<Session>,
 }
 
 impl<'a> Mailer<'a> {
-    pub fn new(mail: &'a Mail) -> Self {
-        let prompt = tty::require().is_ok().then_some(terminal as Prompt);
+    pub fn new(mail: &'a Mail, user: Option<&'a dyn Prompt>) -> Self {
+        let store = Native {
+            unattended: user.is_none(),
+        };
         let tls = TlsParameters::builder(mail.host.clone());
-        Mailer::with(mail, Native, prompt, tls)
+        Mailer::with(mail, store, user, tls)
     }
 }
 
@@ -67,13 +59,13 @@ impl<'a, S: Store> Mailer<'a, S> {
     pub(super) fn with(
         mail: &'a Mail,
         store: S,
-        prompt: Option<Prompt>,
+        user: Option<&'a dyn Prompt>,
         tls: TlsParametersBuilder,
     ) -> Self {
         Self {
             mail,
             store,
-            prompt,
+            user,
             tls,
             password: None,
             session: None,
@@ -162,16 +154,16 @@ impl<S: Store> Post for Mailer<'_, S> {
         let mut unsaved = false;
         let mut password = match self.password.clone() {
             Some(password) => password,
-            None => match (self.store.read(&key)?, self.prompt) {
+            None => match (self.store.read(&key)?, self.user) {
                 (Some(password), _) => password,
-                (None, Some(prompt)) => {
+                (None, Some(user)) => {
                     unsaved = true;
-                    prompt(false)?
+                    user.secret(Secret::Smtp { rejected: false }).await?
                 }
                 (None, None) => bail!("Missing SMTP password. Run interactively to set it."),
             },
         };
-        let mut replacement = self.prompt;
+        let mut replacement = self.user;
         loop {
             let result = timeout(CONNECT, self.open(&password))
                 .await
@@ -189,8 +181,8 @@ impl<S: Store> Post for Mailer<'_, S> {
                     return Ok(self.session.insert(session).limit);
                 }
                 Err(Refusal::Password) => match replacement.take() {
-                    Some(prompt) => {
-                        password = prompt(true)?;
+                    Some(user) => {
+                        password = user.secret(Secret::Smtp { rejected: true }).await?;
                         unsaved = true;
                     }
                     None => bail!("SMTP password rejected. Run interactively to replace it."),

@@ -124,9 +124,9 @@ async fn inclusive_order_repeat_late_arrival_and_missing_copy() -> Result<()> {
         req.command = command;
         // Outstanding mail affects reports, even when the query succeeds.
         req.account = Some("o2-work".into());
-        assert!(!req.execute().await?);
+        assert!(!req.execute(None).await?);
         req.account = Some("o2-personal".into());
-        assert!(req.execute().await?);
+        assert!(req.execute(None).await?);
     }
     assert_eq!(fs::read(&req.config.state)?, before);
     Ok(())

@@ -8,6 +8,7 @@ use super::archive::{self, Publication};
 use super::config::Account;
 use super::state::{ArchiveRecord, Delivery, History};
 use crate::credentials::{self, Mode};
+use crate::prompt::Prompt;
 use crate::shutdown;
 use crate::sources::{Invoice, Source, SourceError};
 
@@ -189,6 +190,7 @@ impl From<anyhow::Error> for Failure {
 
 pub(super) async fn portal(
     dry_run: bool,
+    user: Option<&dyn Prompt>,
     download: &mut Download<'_>,
     history: &mut History,
 ) -> Result<Result<()>, SourceError> {
@@ -199,7 +201,7 @@ pub(super) async fn portal(
         username: &account.username,
     };
     login
-        .run(Mode::for_run(dry_run), async |mut source| {
+        .run(Mode::for_run(dry_run), user, async |mut source| {
             download.process(source.as_mut(), history).await
         })
         .await

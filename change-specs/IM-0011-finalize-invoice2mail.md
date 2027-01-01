@@ -7,6 +7,7 @@ updated: 2027-01-01
 
 - **Type:** Change
 - **Previous step:** [IM-0010](IM-0010-scheduled-execution.md)
+- **Next step:** [IM-0012](IM-0012-prompt-interface.md)
 - **Target:** [invoice2mail specification](../SPEC.md)
 
 ## Summary
@@ -63,7 +64,7 @@ Each scenario of section 8 in SPEC.md, with the automated tests in `src/` that c
 | Two O2 accounts | `reuse_verified_password_and_isolate_device_refresh` |
 | Rejected replacement or expired session | `replace_only_after_success_and_never_in_preview`, `stop_after_second_session_failure_without_replacing_password` |
 | Locked keyring | `missing_and_locked_are_distinct_and_never_request_background_input`, `stalled_backend_does_not_hold_up_shutdown` |
-| Scheduled run requiring SMS | the terminal check precedes the request in `src/sources/o2/auth.rs`; continuing with other accounts is covered by `default_and_explicit_run_cover_both_phases_despite_a_failed_account` |
+| Scheduled run requiring SMS | `block_sms_before_request_and_reject_repeated_password_prompt`; continuing with other accounts is covered by `default_and_explicit_run_cover_both_phases_despite_a_failed_account` |
 | Session rejected during a run | `stop_after_second_session_failure_without_replacing_password` |
 | Scheduled run fails for one account | `default_and_explicit_run_cover_both_phases_despite_a_failed_account` |
 | Failure notification cannot be sent | `a_failed_notification_is_not_repeated` |
