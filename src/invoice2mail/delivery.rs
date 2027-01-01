@@ -10,27 +10,45 @@ use crate::prompt::Prompt;
 use crate::shutdown;
 use crate::sources::SourceKind;
 
+/// Why the configuration no longer permits a queued delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Obstacle {
+    Removed,
+    Disabled,
+    Redirected,
+}
+
+impl Obstacle {
+    pub(super) fn reason(self) -> &'static str {
+        match self {
+            Self::Removed => "Account is not configured",
+            Self::Disabled => "Mail is disabled for this account",
+            Self::Redirected => "Configured recipient changed",
+        }
+    }
+}
+
 /// Checks a queued invoice against the current configuration. The recipient
 /// was fixed when the invoice was archived. Never redirect it.
-fn authorize<'a>(config: &'a Config, row: &Invoice) -> Result<&'a Mail, &'static str> {
+pub(super) fn authorize<'a>(config: &'a Config, row: &Invoice) -> Result<&'a Mail, Obstacle> {
     let account = config
         .accounts
         .iter()
         .find(|a| a.name == row.account && a.provider.name() == row.provider)
-        .ok_or("Account is not configured")?;
+        .ok_or(Obstacle::Removed)?;
     let mail = config
         .mail
         .as_ref()
         .filter(|_| account.send_mail)
-        .ok_or("Mail is disabled for this account")?;
+        .ok_or(Obstacle::Disabled)?;
     if row.recipient.as_deref() != Some(&mail.to) {
-        return Err("Configured recipient changed");
+        return Err(Obstacle::Redirected);
     }
     Ok(mail)
 }
 
 fn prepare(config: &Config, row: &Invoice) -> Result<Encoded, &'static str> {
-    let mail = authorize(config, row)?;
+    let mail = authorize(config, row).map_err(Obstacle::reason)?;
     let bytes = archive::verified_bytes(&config.archive, &row.relative_path, &row.sha256)
         .map_err(|_| "Archive file missing or changed")?;
     let provider = row

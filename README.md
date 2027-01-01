@@ -85,6 +85,7 @@ Exit codes: 0 for success, 1 for errors or unresolved deliveries, 2 for invalid 
   ```
 
 - **Blocked:** if an account was removed, its mail was disabled, the recipient changed or the PDF was changed, the delivery stays queued. Restore the setting or the file to release it. Queued invoices are never redirected.
+- **Discard blocked mail:** if an account was removed, its mail was disabled or the recipient changed, the next `run` or `send` in a terminal asks whether to discard the waiting mail. With no, nothing changes and the command stops. With yes, the PDFs stay in the archive, but this mail is never sent. Scheduled runs never discard anything.
 - **Password rejected or SMS required:** run `invoice2mail download --account NAME` in a terminal. For the mail password, use `invoice2mail send` or `test-mail`.
 - **Keyring locked:** unlock it in your desktop session. Unattended runs give up after 30 seconds.
 - **Missing PDF:** restore it from a backup. Never delete the database to force another download.

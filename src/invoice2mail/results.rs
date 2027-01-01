@@ -28,6 +28,8 @@ pub enum DeliveryOutcome {
     Blocked(String),
     Rejected(u16),
     Uncertain,
+    /// Given up by the user. The invoice stays in the archive.
+    Discarded,
     WouldSend,
     WouldBlock(String),
 }
@@ -56,6 +58,11 @@ pub enum Update {
     },
     Account(AccountResult),
     Delivery(DeliveryResult),
+    /// The user kept blocked mail, which ends the command. `remedy` permits it again.
+    Kept {
+        account: String,
+        remedy: String,
+    },
     NotificationFailed(String),
 }
 
@@ -70,6 +77,7 @@ pub struct RunResult {
     /// Deliveries in scope after the run.
     pub pending: i64,
     pub uncertain: i64,
+    /// By a signal, or because the user kept blocked mail.
     #[serde(skip)]
     pub interrupted: bool,
     /// Nothing failed and no delivery in scope needs attention.
@@ -98,7 +106,10 @@ impl Reporter {
             Update::Account(account) => self.result.accounts.push(account),
             Update::Delivery(delivery) => self.result.deliveries.push(delivery),
             Update::NotificationFailed(reason) => self.result.notification_error = Some(reason),
-            Update::EmptyHistory | Update::WouldArchive { .. } | Update::Recovered { .. } => (),
+            Update::EmptyHistory
+            | Update::WouldArchive { .. }
+            | Update::Recovered { .. }
+            | Update::Kept { .. } => (),
         }
     }
 }

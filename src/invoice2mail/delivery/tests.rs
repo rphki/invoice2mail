@@ -76,7 +76,11 @@ impl Fixture {
     }
 
     async fn send(&self, post: &mut Outbox) -> Result<bool> {
-        workflow::run_with(&self.req, no_portal, post, false, quiet())
+        self.send_as(post, Some(&Answers::new("", ""))).await
+    }
+
+    async fn send_as(&self, post: &mut Outbox, user: Option<&dyn Prompt>) -> Result<bool> {
+        workflow::run_with(&self.req, no_portal, post, user, quiet())
             .await
             .map(|result| result.success)
     }
@@ -176,8 +180,9 @@ async fn local_problems_block_delivery_without_an_attempt() -> Result<()> {
     fs::remove_file(archive.join("2026-08-01_o2-work_20260801.pdf"))?;
     f.req.config.accounts[0].send_mail = false;
     let mut post = Outbox::default();
-    assert!(!f.send(&mut post).await?);
-    assert_eq!(post.connects, 0);
+    assert!(!f.send_as(&mut post, None).await?);
+    // Only the failure notification goes out.
+    assert_eq!(post.sent.len(), 1);
     let rows = f.rows().await?;
     for (row, reason) in rows.iter().zip([
         "missing or changed",
@@ -192,8 +197,13 @@ async fn local_problems_block_delivery_without_an_attempt() -> Result<()> {
     f.req.config.accounts[0].send_mail = true;
     f.req.config.mail.as_mut().unwrap().to = "other@example.org".into();
     f.req.account = Some("vodafone-work".into());
-    assert!(!f.send(&mut post).await?);
-    assert!(post.sent.is_empty());
+    assert!(!f.send_as(&mut post, None).await?);
+    assert_eq!(post.sent.len(), 2);
+    assert!(
+        post.sent
+            .iter()
+            .all(|m| m.contains("To: me@example.com\r\n"))
+    );
     let row = f.rows().await?.remove(2);
     assert!(row.last_error.unwrap().contains("recipient changed"));
     assert_eq!(row.recipient.as_deref(), Some(TO));

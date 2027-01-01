@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -48,13 +48,14 @@ An unattended run never decides. It continues with the other accounts, fails and
 
 - `delivery.rs` already decides in `authorize` whether the configuration permits a delivery. Group the blocked rows in scope by account and reason, and ask through `Prompt::confirm` from [IM-0012](IM-0012-prompt-interface.md).
 - Add a guarded transition from `pending` or `uncertain` to `disabled`, which clears the recipient and the last error. Attempts and timestamps stay. The existing schema allows this, so no migration is needed.
+- Record a declined question as an `interrupted` run.
 - Report each discarded delivery as an update, so that it appears in the output and in the run history.
 
 The planned desktop app can ask the same question before it removes an account. There, cancelling really means that the account stays.
 
 ## Privacy and security
 
-Nothing new is sent or logged. The question names the account and the number of invoices.
+Nothing new is sent or logged. The question names the account and the number of invoices. If the recipient changed, it also names the previous one, which `outbox` shows as well.
 
 ## Decisions
 

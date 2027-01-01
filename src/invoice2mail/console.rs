@@ -79,12 +79,18 @@ fn print(update: &Update) {
                 DeliveryOutcome::Uncertain => eprintln!(
                     "[{account}] Invoice {id} may have been sent. Check the destination, then use resolve."
                 ),
+                DeliveryOutcome::Discarded => {
+                    println!("[{account}] Mail for invoice {id} discarded. The PDF stays archived.")
+                }
                 DeliveryOutcome::WouldSend => println!("[{account}] Would send invoice {id}"),
                 DeliveryOutcome::WouldBlock(reason) => {
                     eprintln!("[{account}] Would block invoice {id}. {reason}")
                 }
             }
         }
+        Update::Kept { account, remedy } => eprintln!(
+            "[{account}] The mail stays queued and the command stops here. To send it, {remedy}."
+        ),
         Update::NotificationFailed(reason) => {
             eprintln!("Failure notification not sent. {reason}")
         }
@@ -105,7 +111,9 @@ fn totals(req: &Request, result: &RunResult) {
             DeliveryOutcome::Sent => 0,
             DeliveryOutcome::Blocked(_) | DeliveryOutcome::Rejected(_) => 1,
             DeliveryOutcome::Uncertain => 2,
-            DeliveryOutcome::WouldSend | DeliveryOutcome::WouldBlock(_) => continue,
+            DeliveryOutcome::Discarded
+            | DeliveryOutcome::WouldSend
+            | DeliveryOutcome::WouldBlock(_) => continue,
         };
         accounts.entry(&delivery.account).or_default()[column] += 1;
     }

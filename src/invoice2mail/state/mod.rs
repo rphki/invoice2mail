@@ -470,6 +470,26 @@ impl Writer {
         Ok(())
     }
 
+    /// Gives up queued mail for good. Changes either all of these deliveries or none.
+    pub async fn discard(&mut self, ids: &[i64]) -> Result<()> {
+        let mut tx = self.reader.db.begin().await?;
+        for id in ids {
+            let result = sqlx::query(
+                "UPDATE invoices SET mail_status='disabled', recipient=NULL, last_error=NULL
+                 WHERE id=? AND mail_status IN ('pending','uncertain')",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            ensure!(
+                result.rows_affected() == 1,
+                "Invoice {id} missing or not queued"
+            );
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn transition(&mut self, id: i64, event: Event<'_>) -> Result<()> {
         use Status::*;
         let rejection;
