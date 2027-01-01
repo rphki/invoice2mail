@@ -90,11 +90,13 @@ Ctrl-C sets a flag that is checked between invoices. The current invoice finishe
 
 ### Where our knowledge of the portal APIs comes from
 
-invoice2mail inherited both clients from [Papermill v0.2.0](https://github.com/DASPRiD/papermill/tree/v0.2.0). They use the HTTP interfaces behind the MeinVodafone and Mein O2 customer portals. The [upstream README](https://github.com/DASPRiD/papermill/blob/v0.2.0/README.md#extending) describes `papermill-trace`, an optional tool for recording Chromium network traffic to study portal behaviour. The repository documents that method but does not establish how each individual endpoint was discovered.
+invoice2mail inherited its knowledge of the MeinVodafone and Mein O2 HTTP interfaces from the [Papermill v0.2.0 clients](https://github.com/DASPRiD/papermill/tree/v0.2.0/src/sources). Papermill's [documented method](https://github.com/DASPRiD/papermill/blob/v0.2.0/README.md#extending) for studying a portal is to record Chromium network traffic with `papermill-trace`. The requests and responses show how the portal signs in, lists invoices and downloads documents. The history does not identify how each endpoint was discovered.
 
 The Rust clients make the requests directly during normal use. Neither Chromium nor the recorder is required to download invoices. The repository contains no provider guarantee that these interfaces will remain stable. A portal change can break a client even when the website still works in a browser.
 
-For each provider, start with the code that describes the affected part of the exchange.
+### When O2 or Vodafone changes a portal
+
+First check [upstream Papermill](https://github.com/DASPRiD/papermill) for a fix. We keep the original provider directories so we can compare the affected files and port just the relevant changes to our adapter. Verify the fix with synthetic test data. Keep raw traffic, credentials and customer data out of the repository.
 
 | Question | Vodafone | O2 |
 |---|---|---|
@@ -103,9 +105,11 @@ For each provider, start with the code that describes the affected part of the e
 | Which response fields does the client expect? | [schemas.rs](src/sources/vodafone/schemas.rs) | [schemas.rs](src/sources/o2/schemas.rs) |
 | How are portal records mapped to invoices? | [mod.rs](src/sources/vodafone/mod.rs) | [mod.rs](src/sources/o2/mod.rs) |
 
-When a portal changes, check [upstream Papermill](https://github.com/DASPRiD/papermill) for relevant fixes. Record confirmed changes in the adapter and cover them with synthetic test data. Keep raw traffic, credentials, and customer data out of the repository.
+### Why we plan to retire the trace tool
 
-The recorder is still present in the inherited code. [IM-0007](change-specs/IM-0007-invoice-download.md) proposes removing it and explains the dependency concerns. The [historical source in this fork](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/src/bin/papermill-trace.rs) remains available independently of upstream. Any future reuse requires a fresh compatibility, dependency, and privacy review.
+The inherited [Cargo manifest](Cargo.toml) still includes the recorder behind the optional `trace` feature. Its `chromiumoxide` dependency pulls in a version of `zip` with known vulnerabilities. The default [dependency audit](deny.toml) excludes that feature. [IM-0007](change-specs/IM-0007-invoice-download.md) proposes removing the recorder, its exclusive dependencies and the audit exception so the audit can cover all remaining features.
+
+If upstream becomes unavailable, this fork's Git history preserves the [original recorder](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/src/bin/papermill-trace.rs) and [matching Cargo manifest](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/Cargo.toml). Before reusing that code, review compatibility, dependency security and the risk of recording sensitive data. Do not restore the audit exception.
 
 ### Current provider behaviour
 
