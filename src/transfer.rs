@@ -40,7 +40,10 @@ pub async fn run_transfer(
     }
 
     let since = state.last_issued_date(source.instance_name()).await?;
-    let invoices = source.list_invoices(since).await?;
+    let invoices = source
+        .list_invoices(since)
+        .await?
+        .report(source.instance_name());
 
     let mut outcome = TransferOutcome {
         discovered: invoices.len(),

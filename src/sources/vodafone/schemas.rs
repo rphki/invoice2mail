@@ -34,6 +34,7 @@ pub struct InvoiceListResponse {
 
 #[derive(Deserialize)]
 pub struct InvoiceListEntry {
+    #[serde(default)]
     pub number: String,
     pub date: NaiveDate,
     #[serde(default)]
@@ -43,7 +44,9 @@ pub struct InvoiceListEntry {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceDocumentRef {
+    #[serde(default)]
     pub document_id: String,
+    #[serde(default)]
     pub category: String,
 }
 

@@ -3,7 +3,7 @@ use inquire::{Password, PasswordDisplayMode, Text};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::sources::SourceKind;
+use crate::sources::{Login, Source, SourceError, SourceKind};
 use crate::{keystore, tty};
 
 mod secret_serde {
@@ -81,4 +81,24 @@ pub fn prompt_and_save_for_kind(kind: SourceKind, instance_name: &str) -> anyhow
     }
 
     Ok(())
+}
+
+// Keep the inherited keyring layout until the credential migration.
+pub async fn open_source(kind: SourceKind, name: &str) -> Result<Box<dyn Source>, SourceError> {
+    const DEVICE: &str = "source:o2:device-jwt";
+    let credentials = UsernamePasswordCredentials::resolve(name)?;
+    let device = match kind {
+        SourceKind::O2 => keystore::read_secret(DEVICE)?,
+        SourceKind::Vodafone => None,
+    };
+    let login = Login {
+        credentials: &credentials,
+        device: device.as_ref(),
+        interactive: tty::require().is_ok(),
+    };
+    let (source, updated) = kind.build(name, login).await?;
+    if let Some(value) = updated {
+        keystore::write_secret(DEVICE, &value)?;
+    }
+    Ok(source)
 }

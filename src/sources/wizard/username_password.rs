@@ -2,6 +2,7 @@ use anyhow::Context;
 use async_trait::async_trait;
 
 use crate::config::{self, Config};
+use crate::credentials::open_source;
 use crate::credentials::{delete_source_credentials, prompt_and_save_for_kind};
 use crate::keystore::{self, source_account};
 use crate::setup::prompts::{
@@ -48,7 +49,7 @@ impl SourceWizard for UsernamePasswordSourceWizard {
         prompt_and_save_for_kind(self.kind, name)?;
 
         loop {
-            match self.kind.build(name).await {
+            match open_source(self.kind, name).await {
                 Ok(_) => {
                     config
                         .add_source_instance(name, self.kind)
@@ -147,7 +148,7 @@ async fn reenter_credentials(
     prompt_and_save_for_kind(kind, name)?;
 
     loop {
-        match kind.build(name).await {
+        match open_source(kind, name).await {
             Ok(_) => {
                 println!();
                 println!("Credentials accepted.");

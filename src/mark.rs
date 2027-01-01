@@ -21,7 +21,10 @@ pub async fn run_mark(
     until: Option<NaiveDate>,
     dry_run: bool,
 ) -> Result<MarkOutcome, SourceError> {
-    let invoices = source.list_invoices(None).await?;
+    let invoices = source
+        .list_invoices(None)
+        .await?
+        .report(source.instance_name());
     let now = Utc::now();
 
     let mut outcome = MarkOutcome {

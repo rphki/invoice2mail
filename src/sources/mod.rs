@@ -3,14 +3,20 @@ use std::str::FromStr;
 use anyhow::anyhow;
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use secrecy::SecretString;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use strum::{EnumIter, IntoEnumIterator};
 use thiserror::Error;
 
+use crate::credentials::UsernamePasswordCredentials;
+
+mod listing;
 mod o2;
 mod vodafone;
 pub mod wizard;
 
+use listing::Candidates;
+pub use listing::Listing;
 pub use o2::O2Source;
 pub use vodafone::VodafoneSource;
 pub use wizard::{SourceWizard, UsernamePasswordSourceWizard};
@@ -35,9 +41,16 @@ macro_rules! sources {
                 }
             }
 
-            pub async fn build(&self, instance_name: &str) -> Result<Box<dyn Source>, SourceError> {
+            pub async fn build(
+                &self,
+                instance_name: &str,
+                login: Login<'_>,
+            ) -> Result<(Box<dyn Source>, Option<SecretString>), SourceError> {
                 match self {
-                    $(Self::$variant => Ok(Box::new(<$ty>::new(instance_name).await?)),)*
+                    $(Self::$variant => {
+                        let (source, device) = <$ty>::connect(instance_name, login).await?;
+                        Ok((Box::new(source), device))
+                    },)*
                 }
             }
         }
@@ -91,16 +104,37 @@ impl SourceKind {
     }
 }
 
+pub struct Login<'a> {
+    pub credentials: &'a UsernamePasswordCredentials,
+    pub device: Option<&'a SecretString>,
+    pub interactive: bool,
+}
+
 #[derive(Debug, Error)]
 pub enum SourceError {
-    #[error("invalid credentials for source \"{source_name}\": {message}")]
-    InvalidCredentials {
-        source_name: String,
-        message: String,
-    },
-
+    #[error("password rejected")]
+    InvalidPassword,
+    #[error("portal session rejected")]
+    InvalidSession,
+    #[error("verification required, run interactively")]
+    VerificationRequired,
     #[error(transparent)]
     Other(#[from] anyhow::Error),
+}
+
+// Do not retain reqwest or serde errors containing request URLs or response fields.
+fn request_error(operation: &'static str) -> impl FnOnce(reqwest::Error) -> SourceError {
+    move |_| anyhow!(operation).into()
+}
+
+fn check_session(status: reqwest::StatusCode, operation: &str) -> Result<(), SourceError> {
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+            Err(SourceError::InvalidSession)
+        }
+        s if s.is_success() => Ok(()),
+        _ => Err(anyhow!("{operation} failed ({status})").into()),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -121,10 +155,7 @@ pub struct InvoiceContent {
 pub trait Source: Send {
     fn kind(&self) -> SourceKind;
     fn instance_name(&self) -> &str;
-    async fn list_invoices(
-        &mut self,
-        since: Option<NaiveDate>,
-    ) -> Result<Vec<Invoice>, SourceError>;
+    async fn list_invoices(&mut self, since: Option<NaiveDate>) -> Result<Listing, SourceError>;
     async fn download_invoice(&mut self, invoice: &Invoice) -> Result<InvoiceContent, SourceError>;
 }
 

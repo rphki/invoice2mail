@@ -1,9 +1,6 @@
-use std::env;
-use std::fs;
-use std::io::{self, IsTerminal};
 use std::sync::Arc;
 
-use anyhow::{Context, anyhow, bail};
+use anyhow::{Context, anyhow};
 use inquire::{Password, PasswordDisplayMode};
 use reqwest::StatusCode;
 use reqwest::cookie::{CookieStore, Jar};
@@ -11,24 +8,12 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
 use url::Url;
 
-use crate::credentials::UsernamePasswordCredentials;
-use crate::keystore;
-use crate::sources::{SourceError, SourceKind};
-
-const DEVICE_JWT_ACCOUNT: &str = "source:o2:device-jwt";
-
-fn read_device_jwt() -> anyhow::Result<Option<SecretString>> {
-    keystore::read_secret(DEVICE_JWT_ACCOUNT)
-}
-
-fn write_device_jwt(value: &SecretString) -> anyhow::Result<()> {
-    keystore::write_secret(DEVICE_JWT_ACCOUNT, value)
-}
-
 use super::callbacks::{
     AuthChainResponse, Callback, InProgressAuth, confirmation_option_index, default_choice,
     find_by_id, find_by_type, find_pow_script,
 };
+use crate::credentials::UsernamePasswordCredentials;
+use crate::sources::{Login, SourceError, check_session, request_error};
 
 const LOGIN_HOST: &str = "login.o2online.de";
 const AUTHENTICATE_URL: &str = "https://login.o2online.de/signin/json/realms/root/realms/o2/authenticate?goto=https%3A%2F%2Fwww.o2online.de%2Fmein-o2%2F";
@@ -37,7 +22,6 @@ const OAUTH_CLIENT_ID: &str = "U-469-b2c_portal_care";
 const CIAM_COOKIE_NAME: &str = "ciamsessionid";
 const DEVICE_JWT_COOKIE_NAME: &str = "device-jwt-c";
 
-const KIND: SourceKind = SourceKind::O2;
 use super::pow;
 
 const STAGE_LOGIN: &str = "stage-loginLegacy";
@@ -132,11 +116,7 @@ fn fill_sms(callbacks: &mut [Callback]) -> anyhow::Result<()> {
     let name_callback = find_by_type(callbacks, "NameCallback")
         .context("Failed to find NameCallback in SMS stage")?;
 
-    if !io::stdin().is_terminal() {
-        bail!("o2: SMS code required but stdin is not a TTY");
-    }
-
-    let code = Password::new(&format!("[{}] SMS code:", KIND.name()))
+    let code = Password::new("[o2] SMS code:")
         .with_display_mode(PasswordDisplayMode::Masked)
         .without_confirmation()
         .prompt()
@@ -151,27 +131,33 @@ fn fill_sms(callbacks: &mut [Callback]) -> anyhow::Result<()> {
 
 fn fill_stage(
     response: &mut InProgressAuth,
-    credentials: &UsernamePasswordCredentials,
-) -> anyhow::Result<()> {
+    login: &Login<'_>,
+    password_sent: &mut bool,
+) -> Result<(), SourceError> {
     let stage = response.stage.as_deref().unwrap_or("");
-
-    if stage == STAGE_LOGIN {
-        return fill_login(&mut response.callbacks, credentials);
+    let callbacks = &mut response.callbacks;
+    match stage {
+        STAGE_LOGIN => fill_login(callbacks, login.credentials)?,
+        STAGE_PASSWORD => {
+            if *password_sent {
+                return Err(SourceError::InvalidPassword);
+            }
+            fill_password(callbacks, login.credentials)?;
+            *password_sent = true;
+        }
+        s if s == STAGE_MSISDN_CHOICE || s.starts_with(SMS_STAGE_PREFIX) => {
+            if !login.interactive {
+                return Err(SourceError::VerificationRequired);
+            }
+            if s == STAGE_MSISDN_CHOICE {
+                fill_msisdn_choice(callbacks)?;
+            } else {
+                fill_sms(callbacks)?;
+            }
+        }
+        _ => return Err(anyhow!("o2: unhandled authentication stage").into()),
     }
-
-    if stage == STAGE_PASSWORD {
-        return fill_password(&mut response.callbacks, credentials);
-    }
-
-    if stage == STAGE_MSISDN_CHOICE {
-        return fill_msisdn_choice(&mut response.callbacks);
-    }
-
-    if stage.starts_with(SMS_STAGE_PREFIX) {
-        return fill_sms(&mut response.callbacks);
-    }
-
-    bail!("o2: unhandled auth stage \"{stage}\"")
+    Ok(())
 }
 
 fn auth_headers(builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -200,69 +186,41 @@ async fn post_authenticate(
     let response = request
         .send()
         .await
-        .context("Failed to post o2 authenticate")?;
+        .map_err(request_error("Failed to post o2 authenticate"))?;
     let status = response.status();
-    let body_text = response
-        .text()
-        .await
-        .context("Failed to read o2 authenticate body")?;
-
-    if status == StatusCode::UNAUTHORIZED {
-        return Err(SourceError::InvalidCredentials {
-            source_name: KIND.name().to_string(),
-            message: "o2 authenticate returned 401".to_string(),
-        });
+    if status == StatusCode::UNAUTHORIZED
+        && body.and_then(|b| b.stage.as_deref()) == Some(STAGE_PASSWORD)
+    {
+        return Err(SourceError::InvalidPassword);
     }
-
     if !status.is_success() {
-        return Err(anyhow!(
-            "o2 authenticate failed ({status}): {}",
-            &body_text[..body_text.floor_char_boundary(500)]
-        )
-        .into());
+        return Err(anyhow!("o2 authentication failed ({status})").into());
     }
-
-    serde_json::from_str(&body_text).map_err(|error| {
-        let path = env::temp_dir().join("papermill-o2-decode-failure.json");
-        let _ = fs::write(&path, &body_text);
-        anyhow!(
-            "Failed to decode o2 authenticate response: {error} (raw body written to {})",
-            path.display()
-        )
-        .into()
-    })
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(request_error("Failed to read o2 authentication response"))?;
+    super::decode(&bytes, "Failed to decode o2 authentication response")
 }
 
 const MAX_AUTH_CHAIN_STEPS: usize = 12;
 
 async fn walk_auth_chain(
     client: &reqwest::Client,
-    credentials: &UsernamePasswordCredentials,
+    login: &Login<'_>,
 ) -> Result<String, SourceError> {
     let mut response = post_authenticate(client, None).await?;
-    let mut last_stage: Option<String> = None;
-
-    for step in 0..MAX_AUTH_CHAIN_STEPS {
+    let mut password_sent = false;
+    for _ in 0..MAX_AUTH_CHAIN_STEPS {
         match response {
-            AuthChainResponse::Final(final_response) => {
-                tracing::debug!(step, "o2 auth chain reached final stage");
-                return Ok(final_response.token_id);
-            }
-            AuthChainResponse::InProgress(mut in_progress) => {
-                let stage = in_progress.stage.clone().unwrap_or_default();
-                tracing::debug!(step, %stage, "o2 auth chain step");
-                last_stage = Some(stage);
-                fill_stage(&mut in_progress, credentials)?;
-                response = post_authenticate(client, Some(&in_progress)).await?;
+            AuthChainResponse::Final(result) => return Ok(result.token_id),
+            AuthChainResponse::InProgress(mut step) => {
+                fill_stage(&mut step, login, &mut password_sent)?;
+                response = post_authenticate(client, Some(&step)).await?;
             }
         }
     }
-
-    Err(anyhow!(
-        "o2 auth chain did not complete after {MAX_AUTH_CHAIN_STEPS} steps (last stage: {})",
-        last_stage.as_deref().unwrap_or("<unknown>")
-    )
-    .into())
+    Err(anyhow!("o2 authentication exceeded step limit").into())
 }
 
 async fn establish_portal_session(
@@ -287,27 +245,15 @@ async fn establish_portal_session(
         .query(&[("clientId", OAUTH_CLIENT_ID), ("target-app", "")])
         .send()
         .await
-        .context("Failed to call o2 portal authenticate")?;
+        .map_err(request_error("Failed to call o2 portal authenticate"))?;
 
-    let status = response.status();
-
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(anyhow!(
-            "o2 portal authenticate failed ({status}): {}",
-            &body[..body.floor_char_boundary(500)]
-        )
-        .into());
-    }
-
-    Ok(())
+    check_session(response.status(), "o2 portal authentication")
 }
 
-fn load_device_jwt(jar: &Arc<Jar>) -> anyhow::Result<()> {
-    let Some(stored) = read_device_jwt()? else {
+fn load_device_jwt(jar: &Arc<Jar>, stored: Option<&SecretString>) -> anyhow::Result<()> {
+    let Some(stored) = stored else {
         return Ok(());
     };
-
     let login_url =
         Url::parse(&format!("https://{LOGIN_HOST}/")).context("Failed to parse o2 login URL")?;
     jar.add_cookie_str(
@@ -321,12 +267,12 @@ fn load_device_jwt(jar: &Arc<Jar>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn persist_device_jwt(jar: &Arc<Jar>) -> anyhow::Result<()> {
+fn device_jwt(jar: &Arc<Jar>) -> anyhow::Result<Option<SecretString>> {
     let login_url =
         Url::parse(&format!("https://{LOGIN_HOST}/")).context("Failed to parse o2 login URL")?;
 
     let Some(header) = jar.cookies(&login_url) else {
-        return Ok(());
+        return Ok(None);
     };
 
     let cookie_str = header
@@ -339,22 +285,69 @@ fn persist_device_jwt(jar: &Arc<Jar>) -> anyhow::Result<()> {
         if let (Some(name), Some(value)) = (parts.next(), parts.next())
             && name == DEVICE_JWT_COOKIE_NAME
         {
-            write_device_jwt(&SecretString::from(value.to_string()))?;
-            return Ok(());
+            return Ok(Some(SecretString::from(value.to_string())));
         }
     }
-
-    Ok(())
+    Ok(None)
 }
 
 pub async fn authenticate(
     client: &reqwest::Client,
     jar: &Arc<Jar>,
-    credentials: &UsernamePasswordCredentials,
-) -> Result<(), SourceError> {
-    load_device_jwt(jar)?;
-    let token_id = walk_auth_chain(client, credentials).await?;
+    login: Login<'_>,
+) -> Result<Option<SecretString>, SourceError> {
+    load_device_jwt(jar, login.device)?;
+    let token_id = walk_auth_chain(client, &login).await?;
     establish_portal_session(client, jar, &token_id).await?;
-    persist_device_jwt(jar)?;
-    Ok(())
+    Ok(device_jwt(jar)?.filter(|value| {
+        Some(value.expose_secret()) != login.device.map(ExposeSecret::expose_secret)
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_sms_before_request_and_reject_repeated_password_prompt() {
+        let credentials = UsernamePasswordCredentials {
+            username: "test".into(),
+            password: SecretString::from("synthetic"),
+        };
+        let login = Login {
+            credentials: &credentials,
+            device: None,
+            interactive: false,
+        };
+        let mut step = InProgressAuth {
+            auth_id: String::new(),
+            callbacks: vec![],
+            stage: None,
+        };
+        let mut sent = true;
+        for stage in [STAGE_MSISDN_CHOICE, SMS_STAGE_PREFIX] {
+            step.stage = Some(stage.into());
+            assert!(matches!(
+                fill_stage(&mut step, &login, &mut sent),
+                Err(SourceError::VerificationRequired)
+            ));
+        }
+        step.stage = Some(STAGE_PASSWORD.into());
+        assert!(matches!(
+            fill_stage(&mut step, &login, &mut sent),
+            Err(SourceError::InvalidPassword)
+        ));
+        step.stage = Some("sensitive-marker".into());
+        let error = fill_stage(&mut step, &login, &mut sent).unwrap_err();
+        assert!(!format!("{error:?}").contains("sensitive-marker"));
+    }
+
+    #[test]
+    fn read_updated_device_from_session_without_keyring() {
+        let jar = Arc::new(Jar::default());
+        load_device_jwt(&jar, Some(&SecretString::from("old"))).unwrap();
+        let url = Url::parse(AUTHENTICATE_URL).unwrap();
+        jar.add_cookie_str("device-jwt-c=new; Path=/; Secure", &url);
+        assert_eq!(device_jwt(&jar).unwrap().unwrap().expose_secret(), "new");
+    }
 }

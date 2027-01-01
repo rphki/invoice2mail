@@ -4,6 +4,7 @@ use clap::{ArgGroup, Parser, Subcommand};
 
 use crate::config::{self, Config, SinkBinding, SinkInstance};
 use crate::credentials::delete_source_credentials;
+use crate::credentials::open_source;
 use crate::mark::{MarkOutcome, run_mark};
 use crate::shutdown;
 use crate::sinks::paperless::{PaperlessClient, resolve_token};
@@ -152,7 +153,7 @@ async fn transfer_attempt(
     state: &StateStore,
     dry_run: bool,
 ) -> Result<TransferOutcome, SourceError> {
-    let mut source = kind.build(instance_name).await?;
+    let mut source = open_source(kind, instance_name).await?;
     run_transfer(source.as_mut(), targets, state, dry_run).await
 }
 
@@ -164,11 +165,11 @@ async fn mark_attempt(
     until: Option<NaiveDate>,
     dry_run: bool,
 ) -> Result<MarkOutcome, SourceError> {
-    let mut source = kind.build(instance_name).await?;
+    let mut source = open_source(kind, instance_name).await?;
     run_mark(source.as_mut(), sink_ids, state, until, dry_run).await
 }
 
-/// Run `operation` and, on `SourceError::InvalidCredentials`, delete the keyring entry for
+/// Run `operation` and, on `SourceError::InvalidPassword`, delete the keyring entry for
 /// `instance_name`, prompt for replacements, and retry exactly once.
 async fn with_credential_retry<F, Fut, T>(
     instance_name: &str,
@@ -180,7 +181,7 @@ where
 {
     match operation().await {
         Ok(value) => return Ok(value),
-        Err(SourceError::InvalidCredentials { .. }) => {
+        Err(SourceError::InvalidPassword) => {
             delete_source_credentials(instance_name).ok();
             eprintln!("[{instance_name}] credentials rejected, re-prompting and retrying once");
         }
@@ -444,11 +445,11 @@ fn sink_names_bound_to(source_name: &str, config: &Config) -> anyhow::Result<Vec
 
 fn log_source_error(label: &str, error: &SourceError) {
     match error {
-        SourceError::InvalidCredentials { .. } => {
-            eprintln!("[{label}] credentials still rejected after retry, keyring entry cleared");
+        SourceError::InvalidPassword => {
+            eprintln!("[{label}] password still rejected after retry");
         }
-        SourceError::Other(inner) => {
-            eprintln!("[{label}] failed: {inner:?}");
+        other => {
+            eprintln!("[{label}] failed: {other}");
         }
     }
 }

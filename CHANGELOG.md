@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Report missing invoice documents and skip conflicting references while processing other invoices. Repeated references appear once.
+- Keep saved passwords when a portal session expires. Stop before requesting an O2 SMS without an interactive terminal.
+
 ### Security
+
+- Removed raw portal response dumps and sensitive HTTP diagnostics.
 
 - Updated dependencies with known vulnerabilities.
 

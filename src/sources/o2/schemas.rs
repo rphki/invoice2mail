@@ -27,7 +27,9 @@ pub struct InvoiceListEntry {
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct BillDocument {
+    #[serde(default)]
     pub bill_number: String,
+    #[serde(default)]
     pub document_type: String,
 }
 
