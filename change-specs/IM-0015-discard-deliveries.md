@@ -7,6 +7,7 @@ updated: 2027-01-01
 
 - **Type:** Feature
 - **Previous step:** [IM-0014](IM-0014-run-history.md)
+- **Next step:** [IM-0016](IM-0016-app-foundation.md)
 
 ## Summary
 
