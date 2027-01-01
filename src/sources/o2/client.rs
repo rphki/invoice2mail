@@ -11,6 +11,7 @@ async fn call_json_api<T>(
     client: &reqwest::Client,
     url: &str,
     subscription_id: Option<u64>,
+    what: &'static str,
 ) -> Result<T, SourceError>
 where
     T: serde::de::DeserializeOwned,
@@ -29,18 +30,18 @@ where
         .await
         .map_err(request_error("Failed to call o2 JSON API"))?;
     check_session(response.status(), "o2 JSON API")?;
-    let bytes = response
-        .bytes()
+    let body = response
+        .text()
         .await
         .map_err(request_error("Failed to read o2 JSON response"))?;
-    super::decode(&bytes, "Failed to decode o2 JSON response")
+    super::decode(&body, what)
 }
 
 pub async fn fetch_mobile_subscription_ids(
     client: &reqwest::Client,
 ) -> Result<Vec<u64>, SourceError> {
     let url = format!("{API_BASE}/ecareng/api/startupinfo");
-    let info: StartupInfo = call_json_api(client, &url, None).await?;
+    let info: StartupInfo = call_json_api(client, &url, None, "o2 account data").await?;
 
     let mut ids = Vec::new();
 
@@ -64,7 +65,8 @@ pub async fn fetch_invoice_list(
     subscription_id: u64,
 ) -> Result<Vec<InvoiceListEntry>, SourceError> {
     let url = format!("{API_BASE}/vt-billing/api/invoiceinfo");
-    let response: InvoiceListResponse = call_json_api(client, &url, Some(subscription_id)).await?;
+    let response: InvoiceListResponse =
+        call_json_api(client, &url, Some(subscription_id), "o2 invoice list").await?;
     Ok(response.invoices)
 }
 

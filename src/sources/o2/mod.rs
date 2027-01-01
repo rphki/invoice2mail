@@ -15,9 +15,43 @@ mod client;
 mod pow;
 mod schemas;
 
-// Decode portal data without exposing values from serde errors or saving the body.
-fn decode<T: DeserializeOwned>(body: &[u8], operation: &'static str) -> Result<T, SourceError> {
-    serde_json::from_slice(body).map_err(|_| anyhow::anyhow!(operation).into())
+/// Decodes portal data. Errors name the cause but never a value, and the body
+/// is not saved. Going through `Value` accepts repeated keys, which a struct
+/// would reject.
+fn decode<T: DeserializeOwned>(body: &str, what: &'static str) -> Result<T, SourceError> {
+    let cause = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(value) => match serde_json::from_value(value) {
+            Ok(data) => return Ok(data),
+            Err(error) => describe(&error.to_string()),
+        },
+        Err(_) if body.trim().is_empty() => "empty response".into(),
+        Err(_) if body.trim_start().starts_with('<') => "web page instead of JSON".into(),
+        Err(_) => "invalid JSON".into(),
+    };
+    Err(anyhow::anyhow!("Cannot read {what}: {cause}").into())
+}
+
+/// Keeps only the parts of a serde message that come from our own types.
+fn describe(message: &str) -> String {
+    const TYPES: [&str; 7] = [
+        "null",
+        "boolean",
+        "integer",
+        "floating point",
+        "string",
+        "sequence",
+        "map",
+    ];
+    if message.starts_with("missing field `") {
+        return message.into();
+    }
+    if let Some(rest) = message.strip_prefix("invalid type: ")
+        && let Some((found, expected)) = rest.rsplit_once(", expected ")
+        && let Some(found) = TYPES.iter().find(|name| found.starts_with(**name))
+    {
+        return format!("{found} instead of {expected}");
+    }
+    "unexpected content".into()
 }
 
 #[derive(PartialEq)]
@@ -28,7 +62,6 @@ struct DocumentRef {
 
 pub struct O2Source {
     http: reqwest::Client,
-    subscription_ids: Vec<u64>,
     document_refs: HashMap<String, DocumentRef>,
 }
 
@@ -43,12 +76,10 @@ impl O2Source {
             .context("Failed to build o2 HTTP client")?;
 
         let updated = auth::authenticate(&http, &jar, login).await?;
-        let subscription_ids = client::fetch_mobile_subscription_ids(&http).await?;
 
         Ok((
             Self {
                 http,
-                subscription_ids,
                 document_refs: HashMap::new(),
             },
             updated,
@@ -84,7 +115,9 @@ impl Source for O2Source {
         self.document_refs.clear();
         let mut candidates = Candidates::new(since);
 
-        for &subscription_id in &self.subscription_ids {
+        // Not part of signing in: a failure here must not discard a verified
+        // password and device, which would cost the user another SMS.
+        for subscription_id in client::fetch_mobile_subscription_ids(&self.http).await? {
             let entries = client::fetch_invoice_list(&self.http, subscription_id).await?;
 
             for entry in entries {
@@ -128,15 +161,47 @@ mod tests {
             })
             .finish();
         tracing::subscriber::with_default(subscriber, || {
-            let error = decode::<schemas::InvoiceListResponse>(body.as_bytes(), "o2 list")
+            let error = decode::<schemas::InvoiceListResponse>(&body, "o2 list")
                 .err()
                 .unwrap();
             assert!(!format!("{error:?}").contains(marker));
-            let error = decode::<callbacks::AuthChainResponse>(body.as_bytes(), "o2 login")
+            let error = decode::<callbacks::AuthChainResponse>(&body, "o2 login")
                 .err()
                 .unwrap();
             assert!(!format!("{error:?}").contains(marker));
         });
+    }
+
+    #[test]
+    fn decoding_tolerates_repeated_keys_and_names_the_cause() {
+        let decode = |body: &str| {
+            decode::<schemas::StartupInfo>(body, "o2 account data").map_err(|e| e.to_string())
+        };
+        let account = |subscription: &str| {
+            format!(
+                r#"{{"customerData":{{"customerInfo":{{"accountInfos":[{{"subscriptionInfos":[{subscription}]}}]}}}}}}"#
+            )
+        };
+        let info = decode(&account(
+            r#"{"subscriptionId":1,"subscriptionId":2,"subscriptionType":"MOBILE","active":true}"#,
+        ))
+        .unwrap();
+        let accounts = info.customer_data.customer_info.account_infos;
+        assert_eq!(accounts[0].subscription_infos[0].subscription_id, 2);
+        for (body, cause) in [
+            (String::new(), "empty response"),
+            ("<html>secret</html>".into(), "web page instead of JSON"),
+            ("secret".into(), "invalid JSON"),
+            (r#"{"secret":1}"#.into(), "missing field `customerData`"),
+            (
+                account(r#"{"subscriptionId":"secret, expected x"}"#),
+                "string instead of u64",
+            ),
+            (account(r#"{"subscriptionId":-7001}"#), "unexpected content"),
+        ] {
+            let error = decode(&body).err().unwrap();
+            assert_eq!(error, format!("Cannot read o2 account data: {cause}"));
+        }
     }
 
     #[test]
