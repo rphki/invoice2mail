@@ -66,7 +66,6 @@ impl Key {
         }
     }
 
-    #[allow(dead_code)] // Used by SMTP delivery in IM-0008.
     pub fn smtp(host: &str, port: u16, username: &str) -> Self {
         Self::scoped("smtp", &[host, &port.to_string(), username])
     }
@@ -120,6 +119,27 @@ impl Store for Native {
                 .set_password(value.expose_secret())
                 .map_err(|_| anyhow!(UNLOCK))
         })
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub struct Memory {
+    pub entries: std::cell::RefCell<std::collections::HashMap<Key, SecretString>>,
+    pub locked: bool,
+    pub fail_writes: bool,
+}
+
+#[cfg(test)]
+impl Store for Memory {
+    fn read(&self, key: &Key) -> anyhow::Result<Option<SecretString>> {
+        anyhow::ensure!(!self.locked, "locked");
+        Ok(self.entries.borrow().get(key).cloned())
+    }
+    fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.fail_writes, "write failed");
+        self.entries.borrow_mut().insert(key.clone(), value.clone());
+        Ok(())
     }
 }
 

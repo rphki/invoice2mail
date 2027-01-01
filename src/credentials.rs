@@ -149,7 +149,7 @@ impl Authentication for Portal<'_> {
     }
 }
 
-fn prompt_password(name: &str) -> anyhow::Result<SecretString> {
+pub fn prompt_password(name: &str) -> anyhow::Result<SecretString> {
     tty::require()?;
     let raw = Password::new(&format!("[{name}] password:"))
         .with_display_mode(PasswordDisplayMode::Hidden)
@@ -174,27 +174,8 @@ impl Mode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keystore::Memory;
     use secrecy::ExposeSecret;
-    use std::{cell::RefCell, collections::HashMap};
-
-    #[derive(Default)]
-    struct Memory {
-        entries: RefCell<HashMap<Key, SecretString>>,
-        locked: bool,
-        fail_writes: bool,
-    }
-
-    impl Store for Memory {
-        fn read(&self, key: &Key) -> anyhow::Result<Option<SecretString>> {
-            anyhow::ensure!(!self.locked, "locked");
-            Ok(self.entries.borrow().get(key).cloned())
-        }
-        fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()> {
-            anyhow::ensure!(!self.fail_writes, "write failed");
-            self.entries.borrow_mut().insert(key.clone(), value.clone());
-            Ok(())
-        }
-    }
 
     #[derive(Default)]
     struct Fake {

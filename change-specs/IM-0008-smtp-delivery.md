@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -36,9 +36,15 @@ Treat connection establishment, authentication and TLS setup failures and explic
 
 Require TLS with no plaintext fallback. Keep authentication data, message bodies, and attachment contents out of logs. Use a local test transport with synthetic messages and no external recipients.
 
-## Open questions
+## Decisions
 
-SPEC.md gives a 20 MB example for one service. Decide which limit applies when the SMTP server advertises no limit and the recipient's limit is unknown.
+- **Client:** `lettre` 0.11 with its low-level asynchronous connection. Connecting, upgrading, signing in and submitting are separate calls, so each failure can be classified by stage. It never repeats a submission. It uses the operating system's certificate verification, like the portal clients.
+- **Size limit:** the encoded message may have at most 20,000,000 bytes, or less if the server advertises a smaller `SIZE`. The recipient's limit is unknown and a later bounce would go unnoticed, so the 20 MB example in SPEC.md serves as the upper bound. Provider invoices are far smaller. There is no setting for it.
+- **Password rejection:** only reply 535 counts as a rejected password and permits one interactive replacement. Other sign-in replies are reported with their code.
+- **Time limits:** 60 seconds to connect and sign in, ten minutes to submit. Running out of time during submission is an unknown outcome.
+- **Session reuse:** one session serves several messages. It is checked with `NOOP` before reuse, because a server may close it between messages.
+- **Diagnostics:** server replies can quote logins. Only the stage and the SMTP code are reported.
+- **Test dependencies:** `rcgen` and `tokio-rustls` run a local TLS server with an invented certificate, so that certificate and upgrade failures are exercised on every platform. They are not part of the program.
 
 ## Acceptance criteria
 

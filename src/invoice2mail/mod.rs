@@ -6,6 +6,7 @@ use clap::{Parser, Subcommand, error::ErrorKind};
 mod archive;
 mod config;
 mod download;
+mod mail;
 mod report;
 mod state;
 #[cfg(test)]
@@ -70,7 +71,6 @@ pub enum Command {
         yes: bool,
     },
     /// Send a test message without an attachment.
-    #[command(hide = true)]
     TestMail,
 }
 
@@ -92,10 +92,10 @@ impl Request {
         let args = Args::try_parse_from(args)?;
         if !matches!(
             args.command,
-            Some(Command::Download | Command::Status { .. } | Command::Outbox)
+            Some(Command::Download | Command::Status { .. } | Command::Outbox | Command::TestMail)
         ) {
             return Err(invalid(
-                "Choose an available command: download, status or outbox. Mail delivery is not available yet.",
+                "Choose an available command: download, status, outbox or test-mail. Invoice delivery is not available yet.",
             ));
         }
         Self::validate(args)
@@ -138,6 +138,7 @@ impl Request {
             Command::Download => download::run(self).await,
             Command::Status { list } => report::status(self, list).await,
             Command::Outbox => report::outbox(self).await,
+            Command::TestMail => mail::test(self).await,
             _ => unreachable!("only enabled commands reach execution"),
         }
     }
