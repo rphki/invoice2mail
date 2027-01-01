@@ -4,7 +4,7 @@
 
 invoice2mail downloads O2 and Vodafone invoices (Germany), archives the original PDFs on your computer and emails a copy to an address you choose. It is a command line program for Linux, macOS and Windows and a fork of [Papermill](https://github.com/DASPRiD/papermill).
 
-**There is no release yet.** Automated tests use simulated portals and a local mail server. O2 and mail delivery also work with a real account on macOS. Vodafone, scheduled runs and real use on Windows and Linux still need to be verified, see [the acceptance record](change-specs/IM-0011-finalize-invoice2mail.md).
+**There is no release yet.** Automated tests use simulated portals and a local mail server. O2, mail delivery and scheduled runs also work with a real account on macOS. Vodafone and real use on Windows and Linux still need to be verified, see [the acceptance record](change-specs/IM-0011-finalize-invoice2mail.md).
 
 ## Install
 
@@ -92,30 +92,66 @@ Exit codes: 0 for success, 1 for errors or unresolved deliveries, 2 for invalid 
 
 ## Schedule it
 
-Schedule a daily run once the interactive run works. Use your own desktop session, not a system service. These examples have not been tested in a real session yet. Replace the paths with your own.
+Schedule a daily run once the interactive run works. Use your own desktop session, not a system service. If a run fails, you get a message at the `notify` address. The Linux and Windows examples have not been tested in a real session yet.
 
-**macOS**, `~/Library/LaunchAgents/invoice2mail.plist`, activated with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/invoice2mail.plist`:
+### macOS
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>invoice2mail</string>
-  <key>ProgramArguments</key>
-  <array><string>/Users/you/.local/bin/invoice2mail</string></array>
-  <key>StartCalendarInterval</key>
-  <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
-  <key>Umask</key><integer>63</integer>
-  <key>StandardOutPath</key><string>/Users/you/Library/Logs/invoice2mail.log</string>
-  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/invoice2mail.log</string>
-</dict>
-</plist>
-```
+Tested on macOS 26 with an unattended run started through `launchd`.
 
-If Keychain asks for access during the first scheduled run, choose *Always Allow*. The program is not signed, so a new version can trigger the question again.
+1. Copy the program you already used by hand, without building it again. Keychain grants access to this exact file.
 
-**Linux**, activated with `systemctl --user enable --now invoice2mail.timer`. `journalctl --user -u invoice2mail` shows the output.
+   ```sh
+   mkdir -p ~/.local/bin ~/Library/LaunchAgents
+   cp -p target/release/invoice2mail ~/.local/bin/invoice2mail
+   ```
+
+2. Save this as `~/Library/LaunchAgents/invoice2mail.plist`. Replace `/Users/you` with your home directory, because `~` does not work here. The example runs daily at 6:00 local time.
+
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0">
+   <dict>
+     <key>Label</key><string>invoice2mail</string>
+     <key>ProgramArguments</key>
+     <array><string>/Users/you/.local/bin/invoice2mail</string></array>
+     <key>StartCalendarInterval</key>
+     <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+     <key>Umask</key><integer>63</integer>
+     <key>StandardOutPath</key><string>/Users/you/Library/Logs/invoice2mail.log</string>
+     <key>StandardErrorPath</key><string>/Users/you/Library/Logs/invoice2mail.log</string>
+   </dict>
+   </plist>
+   ```
+
+3. Check the file, load the schedule and start one run right away. This is a real run: it signs in and sends new invoices.
+
+   ```sh
+   plutil -lint ~/Library/LaunchAgents/invoice2mail.plist
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/invoice2mail.plist
+   launchctl kickstart gui/$(id -u)/invoice2mail
+   ```
+
+   If Keychain asks for access, choose *Always Allow* within 30 seconds. macOS may also ask for access to the archive folder, for example in a cloud drive.
+
+4. Check the result. The last line should say `unattended, success`.
+
+   ```sh
+   ~/.local/bin/invoice2mail status
+   cat ~/Library/Logs/invoice2mail.log
+   ```
+
+| Task | How |
+|---|---|
+| Change the time | Edit the plist, then run `launchctl bootout gui/$(id -u)/invoice2mail` and the `bootstrap` command again |
+| Install a new version | Build, delete the old copy, then repeat the `cp` and `kickstart` commands. macOS can refuse to start a program that was overwritten in place. The program is not signed, so Keychain may ask again |
+| Turn it off | Run `launchctl bootout gui/$(id -u)/invoice2mail` and move the plist out of `~/Library/LaunchAgents`, otherwise it returns at the next sign-in |
+
+If the Mac is asleep at 6:00, the run starts when it wakes up. If it is switched off or you are signed out, that day's run is skipped. The next run picks up everything that was missed.
+
+### Linux
+
+Save both files, then activate the timer with `systemctl --user enable --now invoice2mail.timer`. `journalctl --user -u invoice2mail` shows the output.
 
 ```ini
 # ~/.config/systemd/user/invoice2mail.service
@@ -132,7 +168,9 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-**Windows**, in PowerShell. The task runs only while you are logged on. Keep `< NUL`. Without it, the task window counts as a terminal: the program waits for input there and sends no failure message.
+### Windows
+
+In PowerShell. The task runs only while you are logged on. Keep `< NUL`. Without it, the task window counts as a terminal: the program waits for input there and sends no failure message.
 
 ```powershell
 $action = New-ScheduledTaskAction -Execute cmd.exe -Argument '/c ""C:\Tools\invoice2mail.exe" < NUL"'
@@ -140,6 +178,8 @@ $trigger = New-ScheduledTaskTrigger -Daily -At 9am
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable
 Register-ScheduledTask -TaskName invoice2mail -Action $action -Trigger $trigger -Settings $settings
 ```
+
+### Check the runs
 
 `invoice2mail status` shows when the latest run started and how it ended. If an unattended run fails, you get one email per run until the problem is solved. If mail itself is the problem, only the exit code and the log show it.
 
