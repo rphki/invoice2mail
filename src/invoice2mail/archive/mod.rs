@@ -91,6 +91,25 @@ fn read(year: &Year, name: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+pub fn exists(root: &Path, relative: &str) -> Result<bool> {
+    let check = || -> Result<()> {
+        let (year, name) = location(root, relative, false)?;
+        year.read(name)?;
+        Ok(())
+    };
+    match check() {
+        Ok(()) => Ok(true),
+        Err(e)
+            if e.downcast_ref::<io::Error>()
+                .is_some_and(|io| io.kind() == io::ErrorKind::NotFound) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)] // Enabled for SMTP delivery in IM-0008.
 pub fn verified_bytes(root: &Path, relative: &str, expected: &str) -> Result<Vec<u8>> {
     let (year, name) = location(root, relative, false)?;
     let bytes = read(&year, name)?;

@@ -9,16 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added [an example configuration](config.example.toml) for the upcoming invoice2mail CLI. The current Papermill commands still use their original configuration.
+- Added [an example configuration](config.example.toml) for invoice2mail.
+- Archive O2 and Vodafone PDFs with `download`, preview with `download --dry-run` and inspect `status`, `status --list` or `outbox`. Mail remains queued until SMTP delivery is available.
 
 ### Changed
 
+- Renamed the package, executable and release archives to `invoice2mail`. Start with a separate configuration, database and empty archive. Existing Papermill data and keyring entries are left alone.
 - Open the keyring only when needed. Background access times out after 30 seconds. Help works without an available keyring.
-- Retry a rejected session once. Setup and password replacement now require successful portal authentication before saving credentials.
+- Retry a rejected session once. Saving new or replacement passwords requires successful portal authentication before saving credentials.
 - Store O2 device credentials separately for each account and login. The first interactive run may require SMS verification again.
 
 ### Removed
 
+- Removed Papermill setup wizards, sink bindings, Paperless uploads, transfer and `mark`.
 - Removed the optional `papermill-trace` recorder and its `trace` feature to eliminate the vulnerable `zip` dependency. Invoice downloads are unchanged.
 
 ### Fixed

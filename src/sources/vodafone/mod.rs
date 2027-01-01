@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 use reqwest::redirect::Policy;
 use secrecy::SecretString;
 
-use super::{Candidates, Invoice, InvoiceContent, Listing, Login, Source, SourceError, SourceKind};
+use super::{Candidates, Invoice, Listing, Login, Source, SourceError, SourceKind};
 
 mod auth;
 mod client;
@@ -21,7 +21,6 @@ struct DocumentRef {
 }
 
 pub struct VodafoneSource {
-    instance_name: String,
     http: reqwest::Client,
     access_token: SecretString,
     customer_urns: Vec<String>,
@@ -31,10 +30,7 @@ pub struct VodafoneSource {
 impl VodafoneSource {
     pub const KIND: SourceKind = SourceKind::Vodafone;
 
-    pub async fn connect(
-        instance_name: &str,
-        login: Login<'_>,
-    ) -> Result<(Self, Option<SecretString>), SourceError> {
+    pub async fn connect(login: Login<'_>) -> Result<(Self, Option<SecretString>), SourceError> {
         let http = crate::http::client_builder()
             .cookie_store(true)
             .redirect(Policy::none())
@@ -46,7 +42,6 @@ impl VodafoneSource {
 
         Ok((
             Self {
-                instance_name: instance_name.to_string(),
                 http,
                 access_token,
                 customer_urns,
@@ -82,14 +77,6 @@ fn collect(candidates: &mut Candidates<DocumentRef>, urn: &str, entry: schemas::
 
 #[async_trait]
 impl Source for VodafoneSource {
-    fn kind(&self) -> SourceKind {
-        Self::KIND
-    }
-
-    fn instance_name(&self) -> &str {
-        &self.instance_name
-    }
-
     async fn list_invoices(&mut self, since: Option<NaiveDate>) -> Result<Listing, SourceError> {
         self.document_refs.clear();
         let mut candidates = Candidates::new(since);
@@ -104,7 +91,7 @@ impl Source for VodafoneSource {
         Ok(candidates.finish(&mut self.document_refs))
     }
 
-    async fn download_invoice(&mut self, invoice: &Invoice) -> Result<InvoiceContent, SourceError> {
+    async fn download_invoice(&mut self, invoice: &Invoice) -> Result<Vec<u8>, SourceError> {
         let reference = self
             .document_refs
             .get(&invoice.external_id)
@@ -122,11 +109,7 @@ impl Source for VodafoneSource {
             .decode(document.data.as_bytes())
             .context("Failed to decode base64 PDF data")?;
 
-        Ok(InvoiceContent {
-            bytes,
-            filename: format!("{}-{}.pdf", Self::KIND.name(), invoice.invoice_number),
-            content_type: document.mime,
-        })
+        Ok(bytes)
     }
 }
 

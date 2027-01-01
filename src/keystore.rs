@@ -52,13 +52,6 @@ pub struct Key {
 }
 
 impl Key {
-    pub fn legacy(account: &str) -> Self {
-        Self {
-            service: "papermill",
-            account: account.into(),
-        }
-    }
-
     // Length prefixes keep fields unambiguous. A digest bounds the key length
     // and avoids exposing login names in keyring labels.
     pub fn scoped(purpose: &str, fields: &[&str]) -> Self {
@@ -102,25 +95,6 @@ impl Key {
             bounded(|| start.elapsed(), &TIMED_OUT, operation)
         }
     }
-
-    pub fn delete(&self) -> anyhow::Result<bool> {
-        self.access(|entry| match entry.delete_credential() {
-            Ok(()) => Ok(true),
-            Err(KeyringError::NoEntry) => Ok(false),
-            Err(_) => bail!("{UNLOCK}"),
-        })
-    }
-
-    pub fn rename(&self, new: &Key) -> anyhow::Result<bool> {
-        if self == new {
-            return Ok(false);
-        }
-        let Some(value) = Native.read(self)? else {
-            return Ok(false);
-        };
-        Native.write(new, &value)?;
-        self.delete()
-    }
 }
 
 pub trait Store {
@@ -149,25 +123,6 @@ impl Store for Native {
     }
 }
 
-pub fn sink_account(instance_name: &str) -> String {
-    format!("sink:{instance_name}")
-}
-pub fn source_account(instance_name: &str) -> String {
-    format!("source:{instance_name}")
-}
-pub fn read_secret(account: &str) -> anyhow::Result<Option<SecretString>> {
-    Native.read(&Key::legacy(account))
-}
-pub fn write_secret(account: &str, value: &SecretString) -> anyhow::Result<()> {
-    Native.write(&Key::legacy(account), value)
-}
-pub fn delete(account: &str) -> anyhow::Result<bool> {
-    Key::legacy(account).delete()
-}
-pub fn rename(old: &str, new: &str) -> anyhow::Result<bool> {
-    Key::legacy(old).rename(&Key::legacy(new))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,13 +134,13 @@ mod tests {
         assert!(key != Key::smtp("smtp.example", 465, "user"));
         assert!(key != Key::smtp("other.example", 587, "user"));
         assert!(key != Key::smtp("smtp.example", 587, "other"));
-        assert!(key != Key::legacy(&key.account));
+
         assert!(Key::scoped("password", &["a:b", "c"]) != Key::scoped("password", &["a", "b:c"]));
     }
 
     #[test]
     fn stalled_backend_does_not_hold_up_shutdown() {
-        const CHILD: &str = "PAPERMILL_TEST_STALLED_WORKER";
+        const CHILD: &str = "INVOICE2MAIL_TEST_STALLED_WORKER";
         if std::env::var_os(CHILD).is_some() {
             assert_eq!(LIMIT, Duration::from_secs(30));
             let stalled = AtomicBool::new(false);
