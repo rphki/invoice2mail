@@ -1,0 +1,18 @@
+# How the maintainer's project dashboard shows this repository: IDE, page, label.
+# The program does not use this file. Nothing secret belongs here.
+
+ide: rustrover
+projects:
+  - name: Invoice2mail
+    label: CLI
+    page: desktop-apps
+
+# What a computer needs to work on this repository. The dashboard runs each `check`
+# and shows the `install` command for what is missing.
+needs:
+  - name: Rust
+    check: command -v rustup
+    install:
+      mac: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+      windows: winget install Rustlang.Rustup
+      linux: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
