@@ -1,10 +1,11 @@
 ---
 status: active
-note: Plan reviewed, rewrite of the inherited Papermill code not started
-next_step: Start the implementation of SPEC.md
+note: The application switch comes after the provider, configuration, state and archive work
+next_step: Review the provider interface proposal before starting implementation
+waiting_for: raphael
 updated: 2027-01-01
 ---
 
 # Status
 
-The plan in [SPEC.md](SPEC.md) was checked against the inherited code and revised. The code is still Papermill 0.2.0. The implementation of the spec comes next.
+The [implementation plan](change-specs/IM-0002-provider-interface.md) starts with the provider interface. Keep the inherited application operational until the [switch to invoice2mail](change-specs/IM-0007-invoice-download.md). The rewrite has not started.
