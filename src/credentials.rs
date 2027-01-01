@@ -1,10 +1,9 @@
 use anyhow::{Context, anyhow};
-use inquire::{Password, PasswordDisplayMode};
 use secrecy::SecretString;
 
 use crate::keystore::{Key, Native, Store};
+use crate::prompt::{Prompt, Secret};
 use crate::sources::{Login, Source, SourceError, SourceKind};
-use crate::tty;
 
 pub struct UsernamePasswordCredentials {
     pub username: String,
@@ -34,9 +33,13 @@ impl Account<'_> {
     pub async fn run<T>(
         &self,
         mode: Mode,
+        user: Option<&dyn Prompt>,
         operation: impl AsyncFnMut(Box<dyn Source>) -> Result<T, SourceError>,
     ) -> Result<T, SourceError> {
-        self.authenticate(&Native, mode, &mut Portal(self), operation)
+        let store = Native {
+            unattended: user.is_none(),
+        };
+        self.authenticate(&store, mode, user, &mut Portal(self.kind), operation)
             .await
     }
 
@@ -44,16 +47,23 @@ impl Account<'_> {
         &self,
         store: &impl Store,
         mode: Mode,
+        user: Option<&dyn Prompt>,
         auth: &mut A,
         mut operation: impl AsyncFnMut(A::Session) -> Result<T, SourceError>,
     ) -> Result<T, SourceError> {
-        let interactive = auth.interactive();
+        let ask = async |user: &dyn Prompt, rejected| {
+            let account = self.name;
+            user.secret(Secret::Portal { account, rejected }).await
+        };
         let stored = self.stored(store)?;
         let mut pending = stored.is_none();
-        let mut credentials = match stored {
-            Some(creds) => creds,
-            None if interactive => auth.prompt()?,
-            None => {
+        let mut credentials = match (stored, user) {
+            (Some(creds), _) => creds,
+            (None, Some(user)) => UsernamePasswordCredentials {
+                username: self.username.to_owned(),
+                password: ask(user, false).await?,
+            },
+            (None, None) => {
                 return Err(anyhow!(
                     "[{}] Missing credentials. Run interactively to set them.",
                     self.name
@@ -67,13 +77,14 @@ impl Account<'_> {
         } else {
             None
         };
-        let mut can_replace = interactive;
+        let mut replacement = user;
         let mut retried = false;
         loop {
             let login = Login {
+                account: self.name,
                 credentials: &credentials,
                 device: device.as_ref(),
-                interactive,
+                user,
             };
             let result = match auth.connect(login).await {
                 Ok((source, updated)) => {
@@ -94,9 +105,10 @@ impl Account<'_> {
                     }
                     operation(source).await
                 }
-                Err(SourceError::InvalidPassword) if can_replace => {
-                    can_replace = false;
-                    credentials.password = auth.replacement()?;
+                Err(SourceError::InvalidPassword) if replacement.is_some() => {
+                    if let Some(user) = replacement.take() {
+                        credentials.password = ask(user, true).await?;
+                    }
                     pending = true;
                     continue;
                 }
@@ -112,51 +124,23 @@ impl Account<'_> {
 
 trait Authentication {
     type Session;
-    fn interactive(&self) -> bool;
-    fn prompt(&self) -> anyhow::Result<UsernamePasswordCredentials>;
-    fn replacement(&self) -> anyhow::Result<SecretString>;
     async fn connect(
         &mut self,
         login: Login<'_>,
     ) -> Result<(Self::Session, Option<SecretString>), SourceError>;
 }
 
-struct Portal<'a>(&'a Account<'a>);
+struct Portal(SourceKind);
 
-impl Authentication for Portal<'_> {
+impl Authentication for Portal {
     type Session = Box<dyn Source>;
-    fn interactive(&self) -> bool {
-        tty::require().is_ok()
-    }
-
-    fn prompt(&self) -> anyhow::Result<UsernamePasswordCredentials> {
-        tty::require()?;
-        let username = self.0.username.to_owned();
-        let password = prompt_password(self.0.name)?;
-        Ok(UsernamePasswordCredentials { username, password })
-    }
-
-    fn replacement(&self) -> anyhow::Result<SecretString> {
-        eprintln!("[{}] Password rejected. Enter a replacement.", self.0.name);
-        prompt_password(self.0.name)
-    }
 
     async fn connect(
         &mut self,
         login: Login<'_>,
     ) -> Result<(Self::Session, Option<SecretString>), SourceError> {
-        self.0.kind.build(login).await
+        self.0.build(login).await
     }
-}
-
-fn prompt_password(name: &str) -> anyhow::Result<SecretString> {
-    tty::require()?;
-    let raw = Password::new(&format!("[{name}] password:"))
-        .with_display_mode(PasswordDisplayMode::Hidden)
-        .without_confirmation()
-        .prompt()
-        .context("Failed to read password")?;
-    Ok(SecretString::from(raw))
 }
 
 #[derive(Clone, Copy)]
@@ -174,31 +158,12 @@ impl Mode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keystore::Memory;
+    use crate::prompt::fake::Answers;
     use secrecy::ExposeSecret;
-    use std::{cell::RefCell, collections::HashMap};
-
-    #[derive(Default)]
-    struct Memory {
-        entries: RefCell<HashMap<Key, SecretString>>,
-        locked: bool,
-        fail_writes: bool,
-    }
-
-    impl Store for Memory {
-        fn read(&self, key: &Key) -> anyhow::Result<Option<SecretString>> {
-            anyhow::ensure!(!self.locked, "locked");
-            Ok(self.entries.borrow().get(key).cloned())
-        }
-        fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()> {
-            anyhow::ensure!(!self.fail_writes, "write failed");
-            self.entries.borrow_mut().insert(key.clone(), value.clone());
-            Ok(())
-        }
-    }
 
     #[derive(Default)]
     struct Fake {
-        interactive: bool,
         attempts: usize,
         rejected: usize,
         refresh: Option<&'static str>,
@@ -207,26 +172,11 @@ mod tests {
 
     impl Authentication for Fake {
         type Session = ();
-        fn interactive(&self) -> bool {
-            self.interactive
-        }
-        fn prompt(&self) -> anyhow::Result<UsernamePasswordCredentials> {
-            assert!(self.interactive);
-            Ok(UsernamePasswordCredentials {
-                username: "login".into(),
-                password: SecretString::from("first"),
-            })
-        }
-        fn replacement(&self) -> anyhow::Result<SecretString> {
-            assert!(self.interactive);
-            Ok(SecretString::from("second"))
-        }
         async fn connect(
             &mut self,
             login: Login<'_>,
         ) -> Result<((), Option<SecretString>), SourceError> {
             self.attempts += 1;
-            assert_eq!(login.interactive, self.interactive);
             assert!(login.device.map(ExposeSecret::expose_secret) == self.expected_device);
             if self.attempts <= self.rejected {
                 return Err(SourceError::InvalidPassword);
@@ -246,25 +196,27 @@ mod tests {
 
     #[tokio::test]
     async fn missing_and_locked_are_distinct_and_never_request_background_input() {
+        let user = Answers::new("first", "second");
         let mut auth = Fake::default();
         let mut store = Memory::default();
         let missing = ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, success)
+            .authenticate(&store, Mode::Normal, None, &mut auth, success)
             .await
             .unwrap_err();
         assert!(missing.to_string().contains("interactively"));
         store.locked = true;
-        auth.interactive = true;
         let locked = ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, success)
+            .authenticate(&store, Mode::Normal, Some(&user), &mut auth, success)
             .await
             .unwrap_err();
         assert_eq!(locked.to_string(), "locked");
+        assert!(user.asked.lock().unwrap().is_empty());
         assert_eq!(auth.attempts, 0);
     }
 
     #[tokio::test]
     async fn reuse_verified_password_and_isolate_device_refresh() {
+        let user = Answers::new("first", "second");
         let store = Memory::default();
         let other = Account {
             kind: SourceKind::O2,
@@ -273,12 +225,11 @@ mod tests {
         };
         for (account, value) in [(&ACCOUNT, "a"), (&other, "b")] {
             let mut auth = Fake {
-                interactive: true,
                 refresh: Some(value),
                 ..Default::default()
             };
             account
-                .authenticate(&store, Mode::Normal, &mut auth, success)
+                .authenticate(&store, Mode::Normal, Some(&user), &mut auth, success)
                 .await
                 .unwrap();
         }
@@ -288,7 +239,7 @@ mod tests {
             ..Default::default()
         };
         ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, success)
+            .authenticate(&store, Mode::Normal, None, &mut auth, success)
             .await
             .unwrap();
         for (account, value) in [(&ACCOUNT, "new"), (&other, "b")] {
@@ -311,13 +262,13 @@ mod tests {
 
     #[tokio::test]
     async fn replace_only_after_success_and_never_in_preview() {
+        let user = Answers::new("first", "second");
         let mut store = Memory::default();
         let mut auth = Fake {
-            interactive: true,
             ..Default::default()
         };
         ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, success)
+            .authenticate(&store, Mode::Normal, Some(&user), &mut auth, success)
             .await
             .unwrap();
         for (mode, rejected, expected) in [
@@ -327,12 +278,13 @@ mod tests {
         ] {
             store.fail_writes = matches!(mode, Mode::Preview);
             let mut auth = Fake {
-                interactive: true,
                 rejected,
                 refresh: Some("fresh"),
                 ..Default::default()
             };
-            let result = ACCOUNT.authenticate(&store, mode, &mut auth, success).await;
+            let result = ACCOUNT
+                .authenticate(&store, mode, Some(&user), &mut auth, success)
+                .await;
             assert_eq!(result.is_ok(), rejected == 1);
             assert_eq!(auth.attempts, 2);
             assert!(
@@ -349,19 +301,19 @@ mod tests {
 
     #[tokio::test]
     async fn stop_after_second_session_failure_without_replacing_password() {
+        let user = Answers::new("first", "second");
         let mut store = Memory::default();
         let mut auth = Fake {
-            interactive: true,
             ..Default::default()
         };
         ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, success)
+            .authenticate(&store, Mode::Normal, Some(&user), &mut auth, success)
             .await
             .unwrap();
         store.fail_writes = true;
         let mut auth = Fake::default();
         let result = ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, async |_| {
+            .authenticate(&store, Mode::Normal, None, &mut auth, async |_| {
                 Err::<(), _>(SourceError::InvalidSession)
             })
             .await;
@@ -380,13 +332,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_changed_login_never_reuses_the_previous_password() {
+        let user = Answers::new("first", "second");
         let store = Memory::default();
         let mut auth = Fake {
-            interactive: true,
             ..Default::default()
         };
         ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, success)
+            .authenticate(&store, Mode::Normal, Some(&user), &mut auth, success)
             .await
             .unwrap();
         let other = Account {
@@ -398,21 +350,21 @@ mod tests {
 
     #[tokio::test]
     async fn report_failed_device_write_and_keep_preview_read_only() {
+        let user = Answers::new("first", "second");
         let store = Memory {
             fail_writes: true,
             ..Default::default()
         };
         let mut auth = Fake {
-            interactive: true,
             refresh: Some("fresh"),
             ..Default::default()
         };
         ACCOUNT
-            .authenticate(&store, Mode::Preview, &mut auth, success)
+            .authenticate(&store, Mode::Preview, Some(&user), &mut auth, success)
             .await
             .unwrap();
         let error = ACCOUNT
-            .authenticate(&store, Mode::Normal, &mut auth, success)
+            .authenticate(&store, Mode::Normal, Some(&user), &mut auth, success)
             .await
             .unwrap_err();
         assert!(

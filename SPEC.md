@@ -2,11 +2,11 @@
 
 **Get your invoices delivered by email, even when your provider doesn't support it.**
 
-Design specification · 1 January 2027 · Proposed behavior
+Design specification · 1 January 2027 · Implemented, not yet verified with real accounts
 
 Some providers require customers to sign in every month to download a PDF. With invoice2mail, a scheduled command checks those portals, saves each new invoice in a permanent local archive, and emails a copy to an address you choose. That address can belong to you, your accountant, or a document processing service.
 
-This document describes the planned CLI. The inherited Papermill code does not yet implement it.
+This document describes the CLI as designed and implemented. [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md) records the evidence for each acceptance scenario and what is still unverified.
 
 ## 1. Scope and origins
 
@@ -140,7 +140,7 @@ invoice2mail [--config PATH] [--account NAME] [--dry-run] [COMMAND]
 | `invoice2mail` or `invoice2mail run` | Download and archive first, then process the outbox, including earlier pending items |
 | `invoice2mail download` | Archive new invoices and queue eligible deliveries without contacting SMTP |
 | `invoice2mail send` | Process pending deliveries from the archive without contacting providers |
-| `invoice2mail status` | Show each account's start date, latest invoice date, and counts by archive and delivery status |
+| `invoice2mail status` | Show each account's start date, latest invoice date, and counts by archive and delivery status, then the latest run |
 | `invoice2mail status --list` | List all invoices with local ID, account, path, and delivery status |
 | `invoice2mail outbox` | Show pending and uncertain deliveries with ID, account, date, number, recipient, status, attempts, and last error |
 | `invoice2mail resolve 42 --sent` | Mark an uncertain delivery complete after checking receipt manually |
@@ -164,7 +164,7 @@ invoice2mail status --list
 
 ## 4. SQLite schema
 
-Use one application table. SQLx may track migrations separately. Store timestamps in UTC using a consistent RFC 3339 representation. Keep issue dates as calendar dates and invoice numbers as text to preserve leading zeros.
+Use one table for invoices and one for the run history. SQLx may track migrations separately. Store timestamps in UTC using a consistent RFC 3339 representation. Keep issue dates as calendar dates and invoice numbers as text to preserve leading zeros.
 
 ```sql
 CREATE TABLE invoices (
@@ -197,6 +197,8 @@ WHERE mail_status = 'pending'
 ORDER BY issued_on, id;
 ```
 
+The second table records each `run`, `download` and `send`: command, account filter, whether the run was unattended, start, end, outcome and the per-account counts with sanitized errors. Write the entry before the first external action and complete it at the end. The next writer marks an abandoned entry as interrupted. Previews leave no entry. See [IM-0014](change-specs/IM-0014-run-history.md).
+
 **Invoice identity.** Both current providers use the invoice number as the external ID. Collapse identical references in a listing. If the same number points to conflicting documents, report the conflict before overwriting any lookup entry and skip that invoice. A provider that issues distinct invoices with identical numbers must supply a stable disambiguating key.
 
 **Delivery policy.** Capture the recipient and delivery decision when archiving. An invoice marked `disabled` stays local even if delivery is enabled later. If an account disappears, delivery is disabled, or the configured recipient changes, keep outstanding entries visible and block delivery with an explanation. Never silently redirect queued invoices.
@@ -228,9 +230,9 @@ Send one plain MIME message per invoice using authenticated SMTP over TLS, for e
 
 1. Select eligible `pending` IDs once at the beginning of the send phase. Attempt each at most once per run.
 2. Check account authorization and recipient. Read the archive file and compare its checksum with SQLite. Attach only the verified bytes. Record a clear error and block delivery if the file is missing or changed.
-3. Check the encoded MIME message against applicable size limits. Local validation and configuration failures leave the invoice pending without incrementing `attempts`.
+3. Check the encoded MIME message against a limit of 20,000,000 bytes, or the smaller `SIZE` the server advertises. Local validation and configuration failures leave the invoice pending without incrementing `attempts`.
 4. Immediately before SMTP submission, conditionally update `pending` to `sending`, increment `attempts`, and set `last_attempt_at` in one transaction. Proceed only after a successful commit affecting exactly one row.
-5. After a final positive SMTP response, set `sent` and `sent_at` and clear `last_error`. If non-acceptance is certain, such as a failed connection before transmission or an explicit rejection, restore `pending` and save a sanitized error. Treat only failures to connect, sign in, or negotiate TLS and explicit 4xx or 5xx replies as certain.
+5. If connecting, negotiating TLS or signing in fails, nothing is submitted. Keep the remaining invoices pending with that reason and without counting an attempt. After a final positive SMTP response, set `sent` and `sent_at` and clear `last_error`. After an explicit rejection, restore `pending` and save a sanitized error. Treat only failures to connect, sign in, or negotiate TLS and explicit 4xx or 5xx replies as certain.
 6. If acceptance is unknown, such as a lost connection after transmission without a final response, set `uncertain`. On the next writer startup, after acquiring the lock, convert any leftover `sending` rows to `uncertain`. Show these in the outbox and never retry them automatically.
 
 ### Resolving an uncertain delivery
@@ -250,6 +252,7 @@ A failed scheduled run is easy to miss on a desktop computer. If `run` or `send`
 - Use a distinct subject, such as "invoice2mail: action needed". List each affected account or delivery, a sanitized error, and the command that resolves it. Attach no invoices and include no secrets or portal responses.
 - Send the message directly after both phases. Do not record it in the outbox or retry it. A persistent problem produces one message per scheduled run until it is resolved.
 - If the notification cannot be sent, for example because the keyring is locked or SMTP itself is failing, log that and keep exit code `1`. These failures remain visible only in the diagnostics.
+- If the invoice history cannot be opened, send a fixed text. After an interrupt, or if state can no longer be recorded reliably, send nothing.
 - `download` never contacts SMTP, and a dry run never sends mail, so neither sends notifications. Interactive runs show errors in the terminal instead.
 
 ## 7. Migration and operation
@@ -257,7 +260,7 @@ A failed scheduled run is easy to miss on a desktop computer. If `run` or `send`
 - Use a fresh database in a separate location when switching from Papermill. If the legacy `uploaded_invoices` table exists, stop with a migration notice. A previous sink delivery does not establish email submission. Leave Papermill's configuration and database untouched.
 - Set each account's `since` to the first invoice date that still needs processing. Review the queue before the first send. If only some invoices from that day were already handled, reconcile them manually before enabling automated delivery.
 - Back up the configuration, archive, and SQLite database together while invoice2mail is not running. Include `state.db-wal` if it exists. A restored older database cannot know what was sent after the backup. Invoices whose PDFs are still in the archive become `uncertain`. If the PDFs are missing too, they are downloaded and sent again. If a populated archive has no corresponding database, block the first write and explain how to restore the database or select a new archive. PDFs alone cannot reconstruct delivery history.
-- After a successful interactive run, schedule a daily `invoice2mail` run in the same user session and monitor its exit code and diagnostics. Never log credentials, tokens, PDF contents, or full portal responses. Create the archive, database, and any log files so that only the current user can read them where the platform supports it. Keep real configuration, archives, and local state out of version control.
+- Standard input that is not a terminal marks a run as unattended. On Windows, redirect it from `NUL` in the scheduled task. After a successful interactive run, schedule a daily `invoice2mail` run in the same user session and monitor its exit code and diagnostics. Never log credentials, tokens, PDF contents, or full portal responses. Create the archive, database, and any log files so that only the current user can read them where the platform supports it. Keep real configuration, archives, and local state out of version control.
 
 ## 8. Acceptance criteria
 

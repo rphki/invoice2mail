@@ -5,19 +5,26 @@ use clap::{Parser, Subcommand, error::ErrorKind};
 
 mod archive;
 mod config;
+mod console;
+mod delivery;
 mod download;
+mod mail;
+mod notify;
 mod report;
+mod results;
 mod state;
 #[cfg(test)]
 mod tests;
+mod workflow;
 
+use crate::prompt::Prompt;
 use config::Config;
 
 #[derive(Parser)]
 #[command(
     name = "invoice2mail",
     version,
-    about = "Download and archive invoices from O2 and Vodafone"
+    about = "Archive invoices from O2 and Vodafone and deliver them by email"
 )]
 struct Args {
     /// Read settings from this file.
@@ -26,7 +33,7 @@ struct Args {
     /// Restrict processing to one configured account.
     #[arg(long, global = true, value_name = "NAME")]
     account: Option<String>,
-    /// Preview downloads without writing files or saving secrets.
+    /// Preview downloads and deliveries without changing or sending anything.
     #[arg(long, global = true)]
     dry_run: bool,
     #[command(subcommand)]
@@ -37,40 +44,39 @@ struct Args {
 pub enum Command {
     /// Download invoices and process the outbox (default).
     #[default]
-    #[command(hide = true)]
     Run,
     /// Archive invoices and queue deliveries.
     Download,
     /// Process pending deliveries.
-    #[command(hide = true)]
     Send,
     /// Summarize accounts or list archived invoices.
     Status {
+        /// List every invoice with its ID, path and delivery status.
         #[arg(long)]
         list: bool,
     },
     /// Show pending and uncertain deliveries.
     Outbox,
     /// Mark an uncertain delivery as sent or release it for retry.
-    #[command(hide = true)]
     Resolve {
         #[arg(value_parser = clap::value_parser!(i64).range(1..))]
         id: i64,
+        /// You checked that the recipient has the invoice.
         #[arg(long, required_unless_present = "retry", conflicts_with = "retry")]
         sent: bool,
+        /// Queue the invoice for the next send.
         #[arg(long)]
         retry: bool,
     },
     /// Send an invoice again to its original recipient.
-    #[command(hide = true)]
     Resend {
         #[arg(value_parser = clap::value_parser!(i64).range(1..))]
         id: i64,
+        /// Send without asking for confirmation.
         #[arg(long)]
         yes: bool,
     },
     /// Send a test message without an attachment.
-    #[command(hide = true)]
     TestMail,
 }
 
@@ -90,21 +96,9 @@ impl Request {
         args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     ) -> Result<Self, clap::Error> {
         let args = Args::try_parse_from(args)?;
-        if !matches!(
-            args.command,
-            Some(Command::Download | Command::Status { .. } | Command::Outbox)
-        ) {
-            return Err(invalid(
-                "Choose an available command: download, status or outbox. Mail delivery is not available yet.",
-            ));
-        }
-        Self::validate(args)
-    }
-
-    fn validate(args: Args) -> Result<Self, clap::Error> {
         let command = args.command.unwrap_or_default();
         if args.dry_run && !matches!(command, Command::Run | Command::Download | Command::Send) {
-            return Err(invalid("Use --dry-run with download"));
+            return Err(invalid("Use --dry-run with run, download or send"));
         }
         if args.account.is_some()
             && matches!(
@@ -133,12 +127,7 @@ impl Request {
         })
     }
 
-    pub async fn execute(&self) -> anyhow::Result<bool> {
-        match self.command {
-            Command::Download => download::run(self).await,
-            Command::Status { list } => report::status(self, list).await,
-            Command::Outbox => report::outbox(self).await,
-            _ => unreachable!("only enabled commands reach execution"),
-        }
+    pub async fn execute(&self, user: Option<&dyn Prompt>) -> anyhow::Result<bool> {
+        console::execute(self, user).await
     }
 }

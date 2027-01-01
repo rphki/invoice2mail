@@ -6,59 +6,49 @@ use anyhow::{Context, Result};
 use super::Request;
 use super::archive::{self, Publication};
 use super::config::Account;
-use super::state::{ArchiveRecord, Delivery, Reader, Writer};
+use super::results::{AccountResult, Problem, Reporter, Update};
+use super::state::{ArchiveRecord, Delivery, History};
 use crate::credentials::{self, Mode};
+use crate::prompt::Prompt;
 use crate::shutdown;
 use crate::sources::{Invoice, Source, SourceError};
 
-enum History {
-    Preview(Option<Reader>),
-    Write(Writer),
-}
-
-impl History {
-    fn reader(&mut self) -> Option<&mut Reader> {
-        match self {
-            Self::Preview(reader) => reader.as_mut(),
-            Self::Write(writer) => Some(writer.reader()),
-        }
-    }
-}
-
-#[derive(Default)]
-struct Progress {
-    known: usize,
-    new: usize,
-    recovered: usize,
-    queued: usize,
-    errors: usize,
+pub struct Download<'a> {
+    account: &'a Account,
+    root: &'a Path,
+    recipient: Option<&'a str>,
+    progress: AccountResult,
+    reporter: &'a mut Reporter,
     // A session retry repeats the listing. Do not retry completed or failed items.
     processed: HashSet<String>,
 }
 
-struct Download<'a> {
-    account: &'a Account,
-    root: &'a Path,
-    recipient: Option<&'a str>,
-    progress: Progress,
-}
-
 impl Download<'_> {
-    fn problem(&mut self, reason: &str) {
+    #[cfg(test)]
+    pub fn account(&self) -> &Account {
+        self.account
+    }
+
+    fn problem(&mut self, reason: impl Into<String>) {
         self.progress.errors += 1;
-        eprintln!("[{}] {reason}", self.account.name);
+        self.reporter.emit(Update::Problem(Problem {
+            account: self.account.name.clone(),
+            reason: reason.into(),
+        }));
     }
 
     // Only portal errors can prompt a session retry. A state error is returned
     // to the outer loop so it stops before contacting another provider.
-    async fn process(
+    pub async fn process(
         &mut self,
         source: &mut dyn Source,
         history: &mut History,
     ) -> Result<Result<()>, SourceError> {
         let listing = source.list_invoices(Some(self.account.since)).await?;
-        let (mut invoices, issues) = listing.report(&self.account.name);
-        self.progress.errors += issues;
+        let (mut invoices, issues) = listing.into_parts();
+        for issue in issues {
+            self.problem(issue);
+        }
         invoices.sort_by(|a, b| {
             (a.issued_on, &a.invoice_number).cmp(&(b.issued_on, &b.invoice_number))
         });
@@ -67,7 +57,7 @@ impl Download<'_> {
                 break;
             }
             if invoice.issued_on < self.account.since
-                || !self.progress.processed.insert(invoice.external_id.clone())
+                || !self.processed.insert(invoice.external_id.clone())
             {
                 continue;
             }
@@ -75,7 +65,7 @@ impl Download<'_> {
                 Ok(()) => (),
                 Err(Failure::Item(reason)) => self.problem(reason),
                 Err(Failure::Session) => {
-                    self.progress.processed.remove(&invoice.external_id);
+                    self.processed.remove(&invoice.external_id);
                     return Err(SourceError::InvalidSession);
                 }
                 Err(Failure::Database(error)) => return Ok(Err(error)),
@@ -113,12 +103,11 @@ impl Download<'_> {
         let existing = archive::exists(self.root, &path)
             .map_err(|_| Failure::Item("Cannot safely inspect archive path"))?;
         let History::Write(writer) = history else {
-            let action = if existing {
-                "Would compare existing PDF"
-            } else {
-                "Would download PDF"
-            };
-            println!("[{account}] {action} for {}", invoice.issued_on);
+            self.reporter.emit(Update::WouldArchive {
+                account: account.clone(),
+                issued_on: invoice.issued_on,
+                existing,
+            });
             self.progress.new += 1;
             return Ok(());
         };
@@ -162,7 +151,9 @@ impl Download<'_> {
         if recovered {
             self.progress.recovered += 1;
             if self.recipient.is_some() {
-                eprintln!("[{account}] Existing PDF verified. Check uncertain delivery in outbox.");
+                self.reporter.emit(Update::Recovered {
+                    account: account.clone(),
+                });
             }
         } else {
             self.progress.new += 1;
@@ -184,35 +175,34 @@ impl From<anyhow::Error> for Failure {
     }
 }
 
-pub(super) async fn run(req: &Request) -> Result<bool> {
-    run_with(req, async |download, history| {
-        let account = download.account;
-        let login = credentials::Account {
-            kind: account.provider,
-            name: &account.name,
-            username: &account.username,
-        };
-        login
-            .run(Mode::for_run(req.dry_run), async |mut source| {
-                download.process(source.as_mut(), history).await
-            })
-            .await
-    })
-    .await
+pub(super) async fn portal(
+    dry_run: bool,
+    user: Option<&dyn Prompt>,
+    download: &mut Download<'_>,
+    history: &mut History,
+) -> Result<Result<()>, SourceError> {
+    let account = download.account;
+    let login = credentials::Account {
+        kind: account.provider,
+        name: &account.name,
+        username: &account.username,
+    };
+    login
+        .run(Mode::for_run(dry_run), user, async |mut source| {
+            download.process(source.as_mut(), history).await
+        })
+        .await
 }
 
-async fn run_with(
+/// Visits every selected account. An error means that the state can no longer
+/// be trusted and that no further external action may follow.
+pub(super) async fn run(
     req: &Request,
+    history: &mut History,
     mut visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
-) -> Result<bool> {
+    reporter: &mut Reporter,
+) -> Result<()> {
     let config = &req.config;
-    let mut history = if req.dry_run {
-        History::Preview(Reader::preview(&config.state).await?)
-    } else {
-        History::Write(Writer::open(&config.state, &config.archive).await?)
-    };
-    let mut errors = 0;
-    let mut count = 0;
     for account in config
         .accounts
         .iter()
@@ -230,40 +220,25 @@ async fn run_with(
             account,
             root: &config.archive,
             recipient,
-            progress: Progress::default(),
+            progress: AccountResult {
+                account: account.name.clone(),
+                provider: account.provider.label(),
+                ..Default::default()
+            },
+            reporter: &mut *reporter,
+            processed: HashSet::new(),
         };
-        match visit(&mut download, &mut history).await {
+        match visit(&mut download, history).await {
             Ok(result) => {
                 result.context("Cannot reliably update invoice state. Download stopped.")?
             }
-            Err(e) => download.problem(&e.to_string()),
+            Err(e) => download.problem(e.to_string()),
         }
-        let p = download.progress;
-        let label = if req.dry_run { "planned" } else { "archived" };
-        println!(
-            "[{} / {}] {} {label}, {} known, {} recovered, {} queued, {} errors",
-            account.name,
-            account.provider.label(),
-            p.new,
-            p.known,
-            p.recovered,
-            p.queued,
-            p.errors
-        );
-        errors += p.errors;
-        count += 1;
+        let progress = download.progress;
+        reporter.emit(Update::Account(progress));
     }
-    let mut uncertain = 0;
-    if let Some(reader) = history.reader() {
-        for row in reader.totals(req.account.as_deref()).await? {
-            uncertain += row.uncertain;
-        }
-    }
-    println!(
-        "Total: {count} accounts, {errors} errors, {uncertain} uncertain deliveries. No mail sent."
-    );
-    Ok(errors == 0 && uncertain == 0 && !shutdown::is_shutting_down())
+    Ok(())
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

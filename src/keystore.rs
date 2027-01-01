@@ -66,13 +66,13 @@ impl Key {
         }
     }
 
-    #[allow(dead_code)] // Used by SMTP delivery in IM-0008.
     pub fn smtp(host: &str, port: u16, username: &str) -> Self {
         Self::scoped("smtp", &[host, &port.to_string(), username])
     }
 
     fn access<T: Send + 'static>(
         &self,
+        unattended: bool,
         action: impl FnOnce(Entry) -> anyhow::Result<T> + Send + 'static,
     ) -> anyhow::Result<T> {
         let key = self.clone();
@@ -88,7 +88,7 @@ impl Key {
             let entry = Entry::new(key.service, &key.account).map_err(|_| anyhow!(UNLOCK))?;
             action(entry)
         };
-        if crate::tty::require().is_ok() {
+        if !unattended {
             operation()
         } else {
             let start = Instant::now();
@@ -102,11 +102,15 @@ pub trait Store {
     fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()>;
 }
 
-pub struct Native;
+/// The operating system's keyring. Somebody can answer its unlock dialog unless
+/// the run is unattended.
+pub struct Native {
+    pub unattended: bool,
+}
 
 impl Store for Native {
     fn read(&self, key: &Key) -> anyhow::Result<Option<SecretString>> {
-        key.access(|entry| match entry.get_password() {
+        key.access(self.unattended, |entry| match entry.get_password() {
             Ok(value) => Ok(Some(SecretString::from(value))),
             Err(KeyringError::NoEntry) => Ok(None),
             Err(_) => bail!("{UNLOCK}"),
@@ -115,11 +119,32 @@ impl Store for Native {
 
     fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()> {
         let value = value.clone();
-        key.access(move |entry| {
+        key.access(self.unattended, move |entry| {
             entry
                 .set_password(value.expose_secret())
                 .map_err(|_| anyhow!(UNLOCK))
         })
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub struct Memory {
+    pub entries: std::cell::RefCell<std::collections::HashMap<Key, SecretString>>,
+    pub locked: bool,
+    pub fail_writes: bool,
+}
+
+#[cfg(test)]
+impl Store for Memory {
+    fn read(&self, key: &Key) -> anyhow::Result<Option<SecretString>> {
+        anyhow::ensure!(!self.locked, "locked");
+        Ok(self.entries.borrow().get(key).cloned())
+    }
+    fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.fail_writes, "write failed");
+        self.entries.borrow_mut().insert(key.clone(), value.clone());
+        Ok(())
     }
 }
 

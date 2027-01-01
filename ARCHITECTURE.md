@@ -1,10 +1,22 @@
 # Architecture
 
-The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describes the target, including future mail delivery. [IM-0007](change-specs/IM-0007-invoice-download.md) connects downloads and read-only reports.
+The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describes the target.
 
 ## Commands and configuration
 
-`src/main.rs` sets up diagnostics on stderr and dispatches through `src/invoice2mail/mod.rs`. Only `download`, `status` (optionally with `--list`) and `outbox` are available. Missing or future commands fail before configuration loading. See the [example](config.example.toml).
+`src/main.rs` sets up diagnostics on stderr and dispatches through `src/invoice2mail/mod.rs`. `run` is the default command. See the [example](config.example.toml).
+
+| Module | Responsibility |
+|---|---|
+| `workflow.rs` | `run`, `download` and `send`: one history, both phases, totals, failure notification |
+| `download.rs` | portal phase |
+| `delivery.rs` | SMTP phase, `resolve` and `resend` |
+| `mail/` | message encoding, SMTP client, `test-mail` |
+| `notify.rs` | text and submission of the failure notification |
+| `report.rs` | queries for `status` and `outbox` |
+| `results.rs` | result types and live updates of every command |
+| `console.rs` | the only module that prints results |
+| `state/`, `archive/` | SQLite history and PDF files |
 
 `Request::parse` validates command options, reads the selected TOML file and checks the account filter and mail requirements. It returns Clap errors with exit code 2 for invalid input. It never opens the keyring, contacts a provider or creates files. TOML diagnostics omit input lines and values.
 
@@ -12,10 +24,34 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 
 ## Data flow
 
-1. `download.rs` opens one state writer for the run. A preview uses an optional reader. Each selected account authenticates through `src/credentials.rs` and lists invoices from its inclusive start date. A rejected session permits one fresh login. The retry skips items already processed in this run.
+1. `workflow.rs` opens one state writer and holds it across both phases. A preview uses an optional reader. `send`, `resolve` and `resend` never initialize a database. Each selected account authenticates through `src/credentials.rs` and lists invoices from its inclusive start date. A rejected session permits one fresh login. The retry skips items already processed in this run.
 2. Process invoices by date and number. For a known identity check the stored file exists and report missing files without changing delivery state. For new identities check path ownership, then download, validate and publish before inserting a row. A preview only lists prospective actions.
-3. A matching existing PDF without a row requires a fresh provider copy for comparison. With mail enabled it enters the outbox as uncertain with zero attempts. Newly published PDFs enter as pending. Local-only accounts always register disabled rows. No command sends mail.
+3. A matching existing PDF without a row requires a fresh provider copy for comparison. With mail enabled it enters the outbox as uncertain with zero attempts. Newly published PDFs enter as pending. Local-only accounts always register disabled rows.
 4. Individual failures allow independent work to continue. Database errors stop further external work. `report.rs` reads SQLite directly without portal or keyring access. Unfiltered reports include historical accounts removed from the configuration.
+
+5. `delivery.rs` takes a snapshot of the pending rows in scope, ordered by issue date and ID. For each row it checks the account, its `send_mail` flag and the recipient, reads the verified PDF bytes and encodes the message. Only then does it connect. A local problem or an outage stores a reason without counting an attempt. After one failed connection, the remaining rows keep the same reason.
+6. Directly before submission the row becomes `sending`. The reply decides between `sent`, `pending` and `uncertain`. If a state update fails, sending stops and the next writer marks the row as uncertain.
+7. If an unattended `run` or `send` fails, `notify.rs` sends one summary directly. It is not queued. An interrupt or an unreliable state suppresses it. A second interrupt ends the process at once.
+
+## Results
+
+Commands return data. `run`, `download`, `send` and `resend` also pass every `Update` to a listener while they work, because a run can take minutes. `Reporter` builds the returned `RunResult` from the same updates. `console.rs` prints both and derives the exit code. Reasons are sanitized before they enter a result.
+
+## Questions to the user
+
+`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation.
+
+## SMTP
+
+`mail/smtp.rs` uses the connection type of `lettre` instead of its transport, so each stage has its own error class. Submissions are never repeated.
+
+| Stage | Failure | Result |
+|---|---|---|
+| connect, TLS or STARTTLS, sign in | any | not submitted, the invoice stays pending |
+| submission | explicit 4xx or 5xx reply | pending, with the SMTP code |
+| submission | anything else, including the ten-minute limit | uncertain |
+
+Certificates are verified by the operating system's verifier. There is no plaintext fallback. Reply 535 permits one interactive password replacement. The keyring is updated only after a successful sign-in. A session is reused for later messages after a `NOOP` check. Server replies never reach logs or the database because they can quote logins. The size limit is 20,000,000 encoded bytes or the smaller advertised `SIZE`.
 
 ## Providers
 
@@ -64,7 +100,7 @@ Configuration and state default to `invoice2mail/config.toml` and `invoice2mail/
 
 ### Credentials
 
-The keyring opens on first access. Only a missing entry allows a prompt. In a background run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On first use, `src/keystore.rs` registers the platform store directly with `keyring-core`. [FIX-0001](change-specs/FIX-0001-platform-credential-stores.md) preserves the empty configuration previously passed by the `keyring` wrapper.
+The keyring opens on first access. Only a missing entry allows a prompt and a supplied prompt. In an unattended run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On first use, `src/keystore.rs` registers the platform store directly with `keyring-core`. [FIX-0001](change-specs/FIX-0001-platform-credential-stores.md) preserves the empty configuration previously passed by the `keyring` wrapper.
 
 | Platform | Native store | Dependency |
 |---|---|---|
@@ -78,12 +114,14 @@ The TOML account supplies the username. A change of login selects separate crede
 
 ### SQLite state
 
-The [invoice2mail migration](migrations-invoice2mail/20270101000000_invoices.sql) is independent of Papermill migrations. The new store uses one `invoices` row per account, provider and external ID. A separate unique constraint protects the relative PDF path. Each row keeps the original invoice number as text, issue date, SHA-256 checksum, UTC archive time, recipient, delivery state, attempts, timestamps and a fixed diagnostic. SQLx tracks migration checksums separately.
+The [migrations](migrations-invoice2mail) are independent of Papermill's. The store uses one `invoices` row per account, provider and external ID. A separate unique constraint protects the relative PDF path. Each row keeps the original invoice number as text, issue date, SHA-256 checksum, UTC archive time, recipient, delivery state, attempts, timestamps and a fixed diagnostic. SQLx tracks migration checksums separately.
 
 - A reader opens an existing database read-only and verifies migration versions and checksums. A preview with no database warns and assumes empty history. Status totals, detailed lists and the pending and uncertain outbox query the database independently of configured accounts.
 - A writer holds an exclusive OS lock on a sibling file such as `state.db.lock` for its entire lifetime. The file stays in place after the OS releases the lock. New files use mode 0600 and new directories 0700 on Unix.
 - Before migration, the writer inspects existing databases read-only and rejects Papermill's `uploaded_invoices`. Without an invoice schema, an archive containing files other than the state file and its lock blocks initialization. Restore the matching database or use an empty archive.
-- New rows start as `disabled` or `pending`. Verified existing files without a row start as `uncertain` if mail is enabled. A disabled row has no recipient or delivery transition. The delivery transitions currently exercised in tests work as follows. A guarded update claims a pending invoice as `sending` and counts the attempt. Acceptance records `sent`, rejection restores `pending`, and an unknown outcome records `uncertain`. The next writer converts abandoned `sending` rows to `uncertain` before returning. Only explicit confirmation or retry resolves uncertainty. Resending preserves the previous submission timestamp until confirmation.
+- New rows start as `disabled` or `pending`. Verified existing files without a row start as `uncertain` if mail is enabled. A disabled row has no recipient or delivery transition. The delivery transitions work as follows. A guarded update claims a pending invoice as `sending` and counts the attempt. Acceptance records `sent`, rejection restores `pending`, and an unknown outcome records `uncertain`. The next writer converts abandoned `sending` rows to `uncertain` before returning. Only explicit confirmation or retry resolves uncertainty. Resending preserves the previous submission timestamp until confirmation.
+- The table `runs` records each `run`, `download` and `send`. `workflow.rs` writes the entry before the first external action and completes it with the outcome and the `RunResult` as JSON. The next writer marks an abandoned entry as `interrupted`. Previews write nothing.
+- After an update with a new migration, readers reject the older database until a writing command has migrated it.
 - Insertions and guarded transitions commit before returning. No transaction spans a portal or SMTP operation.
 
 ### invoice2mail PDF archive
@@ -105,4 +143,4 @@ Checks run locally with `scripts/checks.sh` and the Git hooks in `.githooks/`. G
 
 See [WORKFLOW.md](WORKFLOW.md) for the procedure.
 
-Tests use temporary databases, private archives, simulated providers and an isolated credential store. They cover retries, recovery, preview, publication and fatal database failures. Live portals and native keyrings require separate verification.
+Tests use temporary databases, private archives, simulated providers, an isolated credential store and a local TLS mail server with an invented certificate. They cover retries, recovery, preview, publication, delivery outcomes, notifications and fatal database failures. Live portals, real mail servers, native keyrings and scheduled sessions require separate verification.

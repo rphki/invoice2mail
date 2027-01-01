@@ -9,13 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Documented the first run, recovery, backup and scheduling on macOS, Linux and Windows.
 - Added [an example configuration](config.example.toml) for invoice2mail.
-- Archive O2 and Vodafone PDFs with `download`, preview with `download --dry-run` and inspect `status`, `status --list` or `outbox`. Mail remains queued until SMTP delivery is available.
+- Archive O2 and Vodafone PDFs with `download`, preview with `download --dry-run` and inspect `status`, `status --list` or `outbox`.
+- Deliver queued invoices with `send` and preview them with `send --dry-run`. Decide uncertain deliveries with `resolve` and repeat one with `resend`.
+- Download and deliver in one step with `invoice2mail` or `invoice2mail run`. Without a terminal, a failed run or send reports its problems in one email to `notify`.
+- Save every run with its outcome and errors. `status` shows the latest one.
+- Check the SMTP settings with `test-mail`. Connections require TLS with a verified certificate. The SMTP password is saved in the keyring after the first successful sign-in.
 
 ### Changed
 
 - Renamed the package, executable and release archives to `invoice2mail`. Start with a separate configuration, database and empty archive. Existing Papermill data and keyring entries are left alone.
 - Open the keyring only when needed. Background access times out after 30 seconds. Help works without an available keyring.
+- The SMS prompt names the configured account.
 - Retry a rejected session once. Saving new or replacement passwords requires successful portal authentication before saving credentials.
 - Store O2 device credentials separately for each account and login. The first interactive run may require SMS verification again.
 

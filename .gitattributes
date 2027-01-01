@@ -1,0 +1,2 @@
+# SQLx compares checksums of the migrations, so their bytes must not depend on the platform.
+*.sql text eol=lf

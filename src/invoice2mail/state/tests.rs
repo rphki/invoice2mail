@@ -123,13 +123,13 @@ async fn transitions_preserve_attempt_history_and_require_the_expected_state() -
     let id = w.insert(invoice("work", "1", "1.pdf")).await?;
     assert!(w.transition(id + 1, Event::Start).await.is_err());
     assert!(w.transition(id, Event::Accepted).await.is_err());
-    w.transition(id, Event::ArchiveMismatch).await?;
+    w.transition(id, Event::Blocked("fixture")).await?;
     let row = w.reader().outbox(None).await?.remove(0);
     assert_eq!(row.attempts, 0);
     assert!(row.last_error.is_some());
     w.transition(id, Event::Start).await?;
     assert!(w.transition(id, Event::Start).await.is_err());
-    w.transition(id, Event::Rejected).await?;
+    w.transition(id, Event::Rejected(550)).await?;
     w.transition(id, Event::Start).await?;
     w.transition(id, Event::UnknownOutcome).await?;
     assert!(w.transition(id, Event::Start).await.is_err());

@@ -4,6 +4,7 @@ mod credentials;
 mod http;
 mod invoice2mail;
 mod keystore;
+mod prompt;
 mod shutdown;
 mod sources;
 mod tty;
@@ -27,7 +28,10 @@ async fn main() -> ExitCode {
     };
     shutdown::install_handler();
 
-    match request.execute().await {
+    // The only place that decides whether somebody can answer questions.
+    let terminal = tty::Terminal::attached();
+    let user = terminal.as_ref().map(|t| t as &dyn prompt::Prompt);
+    match request.execute(user).await {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {

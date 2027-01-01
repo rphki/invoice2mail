@@ -9,6 +9,7 @@ use strum::{EnumIter, IntoEnumIterator};
 use thiserror::Error;
 
 use crate::credentials::UsernamePasswordCredentials;
+use crate::prompt::Prompt;
 
 mod listing;
 mod o2;
@@ -95,9 +96,11 @@ sources! {
 }
 
 pub struct Login<'a> {
+    pub account: &'a str,
     pub credentials: &'a UsernamePasswordCredentials,
     pub device: Option<&'a SecretString>,
-    pub interactive: bool,
+    /// Without a user, never request an SMS or wait for input.
+    pub user: Option<&'a dyn Prompt>,
 }
 
 #[derive(Debug, Error)]

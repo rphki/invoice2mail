@@ -66,6 +66,6 @@ Intended state, to be set by the maintainer:
 
 ## CLI and packaging
 
-Build with `cargo build --locked`. Check `target/debug/invoice2mail --help` and `--version` without portal access. Even a download preview contacts the portal.
+Build with `cargo build --locked`. Check `target/debug/invoice2mail --help` and `--version` without portal access. Even a download preview contacts the portal. `send`, `test-mail` and an unattended `run` contact the mail server.
 
 The release workflow packages `invoice2mail` (Windows adds `.exe`) with the example configuration, README and license. The package rename keeps version 0.2.0, so the version check skips release builds on that merge.

@@ -6,10 +6,27 @@ use chrono::NaiveDate;
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
 use super::*;
-use crate::invoice2mail::{Command, state::Status};
+use crate::invoice2mail::mail::Mailer;
+use crate::invoice2mail::state::{Reader, Status, Writer};
+use crate::invoice2mail::{Command, workflow};
 use crate::sources::Listing;
 
 const PDF: &[u8] = b"%PDF-1.7\nfixture\n%%EOF";
+
+async fn run_with(
+    req: &Request,
+    visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
+) -> Result<bool> {
+    workflow::run_with(
+        req,
+        visit,
+        &mut None::<Mailer>,
+        false,
+        Reporter::new(|_| ()),
+    )
+    .await
+    .map(|result| result.success)
+}
 
 struct Fixture(PathBuf);
 impl Fixture {
@@ -41,7 +58,7 @@ impl Drop for Fixture {
     }
 }
 
-fn invoice(date: &str, number: &str) -> Invoice {
+pub(in crate::invoice2mail) fn invoice(date: &str, number: &str) -> Invoice {
     Invoice {
         issued_on: date.parse().unwrap(),
         invoice_number: number.into(),
@@ -50,9 +67,9 @@ fn invoice(date: &str, number: &str) -> Invoice {
 }
 
 #[derive(Default)]
-struct Portal {
-    items: Vec<Invoice>,
-    downloads: Vec<String>,
+pub(in crate::invoice2mail) struct Portal {
+    pub items: Vec<Invoice>,
+    pub downloads: Vec<String>,
 }
 
 impl Portal {
@@ -115,9 +132,9 @@ async fn inclusive_order_repeat_late_arrival_and_missing_copy() -> Result<()> {
         req.command = command;
         // Outstanding mail affects reports, even when the query succeeds.
         req.account = Some("o2-work".into());
-        assert!(!req.execute().await?);
+        assert!(!req.execute(None).await?);
         req.account = Some("o2-personal".into());
-        assert!(req.execute().await?);
+        assert!(req.execute(None).await?);
     }
     assert_eq!(fs::read(&req.config.state)?, before);
     Ok(())

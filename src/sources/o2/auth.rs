@@ -2,7 +2,6 @@ use reqwest::header::HeaderValue;
 use std::sync::Mutex;
 
 use anyhow::{Context, anyhow};
-use inquire::{Password, PasswordDisplayMode};
 use reqwest::StatusCode;
 use reqwest::cookie::{CookieStore, Jar};
 use secrecy::{ExposeSecret, SecretString};
@@ -14,6 +13,7 @@ use super::callbacks::{
     find_by_id, find_by_type, find_pow_script,
 };
 use crate::credentials::UsernamePasswordCredentials;
+use crate::prompt::Secret;
 use crate::sources::{Login, SourceError, check_session, request_error};
 
 const LOGIN_HOST: &str = "login.o2online.de";
@@ -111,26 +111,20 @@ fn fill_msisdn_choice(callbacks: &mut [Callback]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn fill_sms(callbacks: &mut [Callback]) -> anyhow::Result<()> {
+fn fill_sms(callbacks: &mut [Callback], code: &SecretString) -> anyhow::Result<()> {
     fill_common(callbacks)?;
 
     let name_callback = find_by_type(callbacks, "NameCallback")
         .context("Failed to find NameCallback in SMS stage")?;
 
-    let code = Password::new("[o2] SMS code:")
-        .with_display_mode(PasswordDisplayMode::Hidden)
-        .without_confirmation()
-        .prompt()
-        .context("Failed to read SMS code")?;
-
-    name_callback.set_input_value(Value::String(code));
+    name_callback.set_input_value(Value::String(code.expose_secret().into()));
 
     fill_confirmation_by_name(callbacks, "custom.o2.common.verify", "stage-smsLoginPage")?;
 
     Ok(())
 }
 
-fn fill_stage(
+async fn fill_stage(
     response: &mut InProgressAuth,
     login: &Login<'_>,
     password_sent: &mut bool,
@@ -147,13 +141,15 @@ fn fill_stage(
             *password_sent = true;
         }
         s if s == STAGE_MSISDN_CHOICE || s.starts_with(SMS_STAGE_PREFIX) => {
-            if !login.interactive {
+            let Some(user) = login.user else {
                 return Err(SourceError::VerificationRequired);
-            }
+            };
             if s == STAGE_MSISDN_CHOICE {
                 fill_msisdn_choice(callbacks)?;
             } else {
-                fill_sms(callbacks)?;
+                let account = login.account;
+                let code = user.secret(Secret::SmsCode { account }).await?;
+                fill_sms(callbacks, &code)?;
             }
         }
         _ => return Err(anyhow!("o2: unhandled authentication stage").into()),
@@ -216,7 +212,7 @@ async fn walk_auth_chain(
         match response {
             AuthChainResponse::Final(result) => return Ok(result.token_id),
             AuthChainResponse::InProgress(mut step) => {
-                fill_stage(&mut step, login, &mut password_sent)?;
+                fill_stage(&mut step, login, &mut password_sent).await?;
                 response = post_authenticate(client, Some(&step)).await?;
             }
         }
@@ -314,16 +310,17 @@ pub(super) async fn authenticate(
 mod tests {
     use super::*;
 
-    #[test]
-    fn block_sms_before_request_and_reject_repeated_password_prompt() {
+    #[tokio::test]
+    async fn block_sms_before_request_and_reject_repeated_password_prompt() {
         let credentials = UsernamePasswordCredentials {
             username: "test".into(),
             password: SecretString::from("synthetic"),
         };
         let login = Login {
+            account: "o2-work",
             credentials: &credentials,
             device: None,
-            interactive: false,
+            user: None,
         };
         let mut step = InProgressAuth {
             auth_id: String::new(),
@@ -334,17 +331,17 @@ mod tests {
         for stage in [STAGE_MSISDN_CHOICE, SMS_STAGE_PREFIX] {
             step.stage = Some(stage.into());
             assert!(matches!(
-                fill_stage(&mut step, &login, &mut sent),
+                fill_stage(&mut step, &login, &mut sent).await,
                 Err(SourceError::VerificationRequired)
             ));
         }
         step.stage = Some(STAGE_PASSWORD.into());
         assert!(matches!(
-            fill_stage(&mut step, &login, &mut sent),
+            fill_stage(&mut step, &login, &mut sent).await,
             Err(SourceError::InvalidPassword)
         ));
         step.stage = Some("sensitive-marker".into());
-        let error = fill_stage(&mut step, &login, &mut sent).unwrap_err();
+        let error = fill_stage(&mut step, &login, &mut sent).await.unwrap_err();
         assert!(!format!("{error:?}").contains("sensitive-marker"));
     }
 

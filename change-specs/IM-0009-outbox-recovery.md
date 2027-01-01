@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -35,6 +35,13 @@ Verify and attach the same bytes. After local checks, commit a conditional `pend
 ## Privacy and security
 
 Use only the stored recipient after checking current authorization. Retain sanitized errors, never message contents. Exercise failure points with a local fake transport.
+
+## Decisions
+
+- **One connection problem ends the attempts.** If connecting or signing in fails, all remaining invoices keep the same reason and stay queued. Nothing was submitted, so `attempts` does not change.
+- **Resend checks first.** A missing file, a changed recipient or a disabled account rejects `resend` before the record changes. After the invoice is requeued, a definite failure leaves it pending for the next `send`.
+- **No new history.** `send`, `resolve` and `resend` need an existing database and never initialize one.
+- **Blocked entries stay visible.** Re-enabling the account or restoring the recipient releases them. There is no command to discard a pending delivery.
 
 ## Acceptance criteria
 

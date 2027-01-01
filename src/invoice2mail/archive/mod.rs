@@ -109,7 +109,6 @@ pub fn exists(root: &Path, relative: &str) -> Result<bool> {
     }
 }
 
-#[cfg(test)] // Enabled for SMTP delivery in IM-0008.
 pub fn verified_bytes(root: &Path, relative: &str, expected: &str) -> Result<Vec<u8>> {
     let (year, name) = location(root, relative, false)?;
     let bytes = read(&year, name)?;
