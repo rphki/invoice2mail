@@ -76,7 +76,9 @@ impl Fixture {
     }
 
     async fn send(&self, post: &mut Outbox) -> Result<bool> {
-        workflow::run_with(&self.req, no_portal, post, false).await
+        workflow::run_with(&self.req, no_portal, post, false, quiet())
+            .await
+            .map(|result| result.success)
     }
 }
 
@@ -84,6 +86,10 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.root).unwrap();
     }
+}
+
+fn quiet() -> Reporter {
+    Reporter::new(|_| ())
 }
 
 async fn no_portal(
@@ -152,7 +158,7 @@ async fn attempt_each_pending_invoice_once_in_date_order() -> Result<()> {
     assert!(!f.send(&mut post).await?);
     assert_eq!(post.sent.len(), 1);
     assert!(post.sent[0].contains("20260801"));
-    assert!(resolve(&f.req, rows[0].id, true).await?);
+    resolve(&f.req, rows[0].id, true).await?;
     assert!(f.send(&mut post).await?);
     assert_eq!(post.sent.len(), 1);
     Ok(())
@@ -243,7 +249,11 @@ async fn mail_commands_never_initialize_a_history() -> Result<()> {
     let mut post = Outbox::default();
     assert!(f.send(&mut post).await.is_err());
     assert!(resolve(&f.req, 1, true).await.is_err());
-    assert!(resend_with(&f.req, 1, true, None, &mut post).await.is_err());
+    assert!(
+        resend_with(&f.req, 1, true, None, &mut post, quiet())
+            .await
+            .is_err()
+    );
     assert_eq!(fs::read_dir(&f.root)?.count(), 0);
     Ok(())
 }
@@ -256,8 +266,8 @@ async fn recovered_invoices_support_both_decisions() -> Result<()> {
     let mut post = Outbox::default();
     assert!(!f.send(&mut post).await?);
     assert!(post.sent.is_empty());
-    assert!(resolve(&f.req, 1, true).await?);
-    assert!(resolve(&f.req, 2, false).await?);
+    resolve(&f.req, 1, true).await?;
+    resolve(&f.req, 2, false).await?;
     assert!(resolve(&f.req, 1, false).await.is_err());
     assert!(resolve(&f.req, 99, false).await.is_err());
     assert!(f.send(&mut post).await?);
@@ -276,32 +286,42 @@ async fn resend_processes_only_the_confirmed_invoice() -> Result<()> {
     assert!(f.send(&mut post).await?);
     let sent_at = f.rows().await?[0].sent_at;
     f.archive("o2-work", &["2026-08-01"], false).await?;
-    assert!(resend_with(&f.req, 2, true, None, &mut post).await.is_err());
+    assert!(
+        resend_with(&f.req, 2, true, None, &mut post, quiet())
+            .await
+            .is_err()
+    );
 
     let mut user = Answers::new("", "");
     user.confirm = false;
-    assert!(!resend_with(&f.req, 1, false, Some(&user), &mut post).await?);
+    let declined = resend_with(&f.req, 1, false, Some(&user), &mut post, quiet()).await?;
+    assert_eq!(declined, None);
     assert_eq!(
         *user.asked.lock().unwrap(),
         [format!("Send invoice 20260701 again to {TO}?")]
     );
     // Nobody can confirm an unattended resend.
     assert!(
-        resend_with(&f.req, 1, false, None, &mut post)
+        resend_with(&f.req, 1, false, None, &mut post, quiet())
             .await
             .is_err()
     );
     assert_eq!(f.rows().await?[0].mail_status, Status::Sent);
 
     f.req.config.accounts[1].send_mail = false;
-    assert!(resend_with(&f.req, 1, true, None, &mut post).await.is_err());
+    assert!(
+        resend_with(&f.req, 1, true, None, &mut post, quiet())
+            .await
+            .is_err()
+    );
     assert_eq!(f.rows().await?[0].mail_status, Status::Sent);
     f.req.config.accounts[1].send_mail = true;
     assert_eq!(post.sent.len(), 1);
 
     post.outcomes = [Outcome::Rejected(451)].into();
     user.confirm = true;
-    assert!(!resend_with(&f.req, 1, false, Some(&user), &mut post).await?);
+    let outcome = resend_with(&f.req, 1, false, Some(&user), &mut post, quiet()).await?;
+    assert_eq!(outcome, Some(DeliveryOutcome::Rejected(451)));
     let rows = f.rows().await?;
     assert_eq!(rows[0].mail_status, Status::Pending);
     assert_eq!(rows[0].sent_at, sent_at);

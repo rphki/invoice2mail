@@ -3,19 +3,25 @@ use anyhow::Result;
 use super::config::Config;
 use super::download::{self, Download};
 use super::mail::{Mailer, Post};
+use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
 use super::state::{History, Reader, Writer};
 use super::{Command, Request, delivery, notify};
 use crate::prompt::Prompt;
 use crate::shutdown;
 use crate::sources::SourceError;
 
-pub(super) async fn run(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
+pub(super) async fn run(
+    req: &Request,
+    user: Option<&dyn Prompt>,
+    reporter: Reporter,
+) -> Result<RunResult> {
     let mut post = req.config.mail.as_ref().map(|mail| Mailer::new(mail, user));
     run_with(
         req,
         async |job, history| download::portal(req.dry_run, user, job, history).await,
         &mut post,
         user.is_none(),
+        reporter,
     )
     .await
 }
@@ -37,7 +43,8 @@ pub(super) async fn run_with(
     visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
     post: &mut impl Post,
     unattended: bool,
-) -> Result<bool> {
+    mut reporter: Reporter,
+) -> Result<RunResult> {
     let downloads = matches!(req.command, Command::Run | Command::Download);
     let sends = matches!(req.command, Command::Run | Command::Send);
     // Only these commands may contact SMTP. Somebody present sees the errors.
@@ -50,46 +57,51 @@ pub(super) async fn run_with(
         Ok(history) => history,
         Err(error) => {
             if let Some(mail) = alert {
-                notify::send(mail, post, notify::unavailable()).await;
+                notify::send(mail, post, notify::unavailable(), &mut reporter).await;
             }
             return Err(error);
         }
     };
+    if history.reader().is_none() {
+        reporter.emit(Update::EmptyHistory);
+    }
     // From here on, an error means that the state is unreliable. It ends the
     // command without another external action, including a notification.
-    let mut problems = Vec::new();
     if downloads {
-        problems = download::run(req, &mut history, visit).await?;
+        download::run(req, &mut history, visit, &mut reporter).await?;
     }
-    let mut blocked = 0;
     if sends && !shutdown::is_shutting_down() {
-        blocked = delivery::run(req, &mut history, post).await?;
+        delivery::run(req, &mut history, post, &mut reporter).await?;
     }
-    let mut pending = 0;
-    let mut uncertain = 0;
+    let result = &mut reporter.result;
     if let Some(reader) = history.reader() {
         for row in reader.totals(req.account.as_deref()).await? {
-            pending += row.pending;
-            uncertain += row.uncertain;
+            result.pending += row.pending;
+            result.uncertain += row.uncertain;
         }
     }
-    println!("Total: {pending} pending, {uncertain} uncertain deliveries");
+    let blocked = result
+        .deliveries
+        .iter()
+        .any(|d| matches!(d.outcome, DeliveryOutcome::WouldBlock(_)));
     // Mail that stays queued is expected after a download and in a preview.
-    let undelivered = sends && !req.dry_run && pending > 0;
-    let interrupted = shutdown::is_shutting_down();
-    let ok = problems.is_empty() && blocked == 0 && uncertain == 0 && !undelivered;
+    let undelivered = sends && !req.dry_run && result.pending > 0;
+    let ok = result.problems.is_empty() && !blocked && result.uncertain == 0 && !undelivered;
+    result.interrupted = shutdown::is_shutting_down();
+    result.success = ok && !result.interrupted;
     if !ok
-        && !interrupted
+        && !result.interrupted
         && let Some(mail) = alert
     {
         let rows = match history.reader() {
             Some(reader) => reader.outbox(req.account.as_deref()).await?,
             None => Vec::new(),
         };
-        notify::send(mail, post, notify::summary(&problems, &rows)).await;
+        let text = notify::summary(&reporter.result.problems, &rows);
+        notify::send(mail, post, text, &mut reporter).await;
     }
     post.close().await;
-    Ok(ok && !interrupted)
+    Ok(reporter.result)
 }
 
 #[cfg(test)]

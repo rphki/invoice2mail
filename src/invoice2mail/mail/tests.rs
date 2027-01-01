@@ -249,17 +249,14 @@ async fn sign_in_over_both_encryption_modes_and_reuse_the_session() {
 
 #[tokio::test]
 async fn test_message_has_no_attachment_and_reports_the_outcome() {
-    for (last, accepted) in [
-        (Final::Accept, true),
-        (Final::Reject, false),
-        (Final::Disconnect, false),
+    for (last, outcome) in [
+        (Final::Accept, Outcome::Accepted),
+        (Final::Reject, Outcome::Rejected(552)),
+        (Final::Disconnect, Outcome::Unknown),
     ] {
         let server = Server::start(Encryption::Tls, Script { last, ..ACCEPT }).await;
         let mut mailer = Mailer::with(&server.mail, server.store("good"), None, server.trusted());
-        assert_eq!(
-            test_with(&server.mail, &mut mailer).await.unwrap(),
-            accepted
-        );
+        assert_eq!(test_with(&server.mail, &mut mailer).await.unwrap(), outcome);
         let log = server.log.lock().unwrap();
         assert!(log.messages[0].contains("It contains no invoice"));
         assert!(!log.messages[0].contains("application/pdf"));

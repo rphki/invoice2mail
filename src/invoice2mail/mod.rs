@@ -5,11 +5,13 @@ use clap::{Parser, Subcommand, error::ErrorKind};
 
 mod archive;
 mod config;
+mod console;
 mod delivery;
 mod download;
 mod mail;
 mod notify;
 mod report;
+mod results;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -126,13 +128,6 @@ impl Request {
     }
 
     pub async fn execute(&self, user: Option<&dyn Prompt>) -> anyhow::Result<bool> {
-        match self.command {
-            Command::Run | Command::Download | Command::Send => workflow::run(self, user).await,
-            Command::Resolve { id, sent, .. } => delivery::resolve(self, id, sent).await,
-            Command::Resend { id, yes } => delivery::resend(self, id, yes, user).await,
-            Command::Status { list } => report::status(self, list).await,
-            Command::Outbox => report::outbox(self).await,
-            Command::TestMail => mail::test(self, user).await,
-        }
+        console::execute(self, user).await
     }
 }

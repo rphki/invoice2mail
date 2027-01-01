@@ -6,34 +6,21 @@ use anyhow::{Context, Result};
 use super::Request;
 use super::archive::{self, Publication};
 use super::config::Account;
+use super::results::{AccountResult, Problem, Reporter, Update};
 use super::state::{ArchiveRecord, Delivery, History};
 use crate::credentials::{self, Mode};
 use crate::prompt::Prompt;
 use crate::shutdown;
 use crate::sources::{Invoice, Source, SourceError};
 
-/// A failure to report for one account.
-pub struct Problem {
-    pub account: String,
-    pub reason: String,
-}
-
-#[derive(Default)]
-struct Progress {
-    known: usize,
-    new: usize,
-    recovered: usize,
-    queued: usize,
-    problems: Vec<Problem>,
-    // A session retry repeats the listing. Do not retry completed or failed items.
-    processed: HashSet<String>,
-}
-
 pub struct Download<'a> {
     account: &'a Account,
     root: &'a Path,
     recipient: Option<&'a str>,
-    progress: Progress,
+    progress: AccountResult,
+    reporter: &'a mut Reporter,
+    // A session retry repeats the listing. Do not retry completed or failed items.
+    processed: HashSet<String>,
 }
 
 impl Download<'_> {
@@ -43,12 +30,11 @@ impl Download<'_> {
     }
 
     fn problem(&mut self, reason: impl Into<String>) {
-        let problem = Problem {
+        self.progress.errors += 1;
+        self.reporter.emit(Update::Problem(Problem {
             account: self.account.name.clone(),
             reason: reason.into(),
-        };
-        eprintln!("[{}] {}", problem.account, problem.reason);
-        self.progress.problems.push(problem);
+        }));
     }
 
     // Only portal errors can prompt a session retry. A state error is returned
@@ -71,7 +57,7 @@ impl Download<'_> {
                 break;
             }
             if invoice.issued_on < self.account.since
-                || !self.progress.processed.insert(invoice.external_id.clone())
+                || !self.processed.insert(invoice.external_id.clone())
             {
                 continue;
             }
@@ -79,7 +65,7 @@ impl Download<'_> {
                 Ok(()) => (),
                 Err(Failure::Item(reason)) => self.problem(reason),
                 Err(Failure::Session) => {
-                    self.progress.processed.remove(&invoice.external_id);
+                    self.processed.remove(&invoice.external_id);
                     return Err(SourceError::InvalidSession);
                 }
                 Err(Failure::Database(error)) => return Ok(Err(error)),
@@ -117,12 +103,11 @@ impl Download<'_> {
         let existing = archive::exists(self.root, &path)
             .map_err(|_| Failure::Item("Cannot safely inspect archive path"))?;
         let History::Write(writer) = history else {
-            let action = if existing {
-                "Would compare existing PDF"
-            } else {
-                "Would download PDF"
-            };
-            println!("[{account}] {action} for {}", invoice.issued_on);
+            self.reporter.emit(Update::WouldArchive {
+                account: account.clone(),
+                issued_on: invoice.issued_on,
+                existing,
+            });
             self.progress.new += 1;
             return Ok(());
         };
@@ -166,7 +151,9 @@ impl Download<'_> {
         if recovered {
             self.progress.recovered += 1;
             if self.recipient.is_some() {
-                eprintln!("[{account}] Existing PDF verified. Check uncertain delivery in outbox.");
+                self.reporter.emit(Update::Recovered {
+                    account: account.clone(),
+                });
             }
         } else {
             self.progress.new += 1;
@@ -213,10 +200,9 @@ pub(super) async fn run(
     req: &Request,
     history: &mut History,
     mut visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
-) -> Result<Vec<Problem>> {
+    reporter: &mut Reporter,
+) -> Result<()> {
     let config = &req.config;
-    let mut problems = Vec::new();
-    let mut count = 0;
     for account in config
         .accounts
         .iter()
@@ -234,7 +220,13 @@ pub(super) async fn run(
             account,
             root: &config.archive,
             recipient,
-            progress: Progress::default(),
+            progress: AccountResult {
+                account: account.name.clone(),
+                provider: account.provider.label(),
+                ..Default::default()
+            },
+            reporter: &mut *reporter,
+            processed: HashSet::new(),
         };
         match visit(&mut download, history).await {
             Ok(result) => {
@@ -242,23 +234,10 @@ pub(super) async fn run(
             }
             Err(e) => download.problem(e.to_string()),
         }
-        let p = download.progress;
-        let label = if req.dry_run { "planned" } else { "archived" };
-        println!(
-            "[{} / {}] {} {label}, {} known, {} recovered, {} queued, {} errors",
-            account.name,
-            account.provider.label(),
-            p.new,
-            p.known,
-            p.recovered,
-            p.queued,
-            p.problems.len()
-        );
-        problems.extend(p.problems);
-        count += 1;
+        let progress = download.progress;
+        reporter.emit(Update::Account(progress));
     }
-    println!("Downloads: {count} accounts, {} errors", problems.len());
-    Ok(problems)
+    Ok(())
 }
 
 #[cfg(test)]

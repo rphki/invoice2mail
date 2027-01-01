@@ -97,12 +97,12 @@ pub fn compose(
     })
 }
 
-pub(super) async fn test(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
+pub(super) async fn test(req: &Request, user: Option<&dyn Prompt>) -> Result<Outcome> {
     let mail = req.config.mail.as_ref().context("Missing [mail] section")?;
     test_with(mail, &mut Mailer::new(mail, user)).await
 }
 
-async fn test_with(mail: &Mail, post: &mut impl Post) -> Result<bool> {
+async fn test_with(mail: &Mail, post: &mut impl Post) -> Result<Outcome> {
     let message = compose(
         mail,
         &mail.to,
@@ -113,17 +113,5 @@ async fn test_with(mail: &Mail, post: &mut impl Post) -> Result<bool> {
     post.ready().await?;
     let outcome = post.submit(&message).await;
     post.close().await;
-    match outcome {
-        Outcome::Accepted => println!(
-            "The SMTP server accepted the test message for {}. Check that it arrives.",
-            mail.to
-        ),
-        Outcome::Rejected(code) => {
-            eprintln!("The SMTP server rejected the test message (SMTP {code}).")
-        }
-        Outcome::Unknown => eprintln!(
-            "The connection ended without a final reply. The test message may have been sent."
-        ),
-    }
-    Ok(outcome == Outcome::Accepted)
+    Ok(outcome)
 }

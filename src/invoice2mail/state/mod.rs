@@ -146,7 +146,6 @@ impl Reader {
 
     pub async fn preview(path: &Path) -> Result<Option<Self>> {
         if !path.try_exists()? {
-            eprintln!("Preview: no state database found. Assuming empty invoice history.");
             return Ok(None);
         }
         Self::open(path).await.map(Some)

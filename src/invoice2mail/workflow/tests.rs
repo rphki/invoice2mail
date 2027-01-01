@@ -9,7 +9,7 @@ use crate::invoice2mail::state::Status;
 const NOTIFY: &str = "To: me@example.com\r\n";
 
 /// O2 accounts work. Vodafone asks for a verification that nobody can complete.
-async fn run(f: &Fixture, post: &mut Outbox, unattended: bool) -> Result<bool> {
+async fn run(f: &Fixture, post: &mut Outbox, unattended: bool) -> Result<RunResult> {
     let mut portal = Portal {
         items: vec![invoice("2026-08-01", "8")],
         ..Default::default()
@@ -24,6 +24,7 @@ async fn run(f: &Fixture, post: &mut Outbox, unattended: bool) -> Result<bool> {
         },
         post,
         unattended,
+        Reporter::new(|_| ()),
     )
     .await
 }
@@ -44,7 +45,20 @@ async fn default_and_explicit_run_cover_both_phases_despite_a_failed_account() -
         f.archive("o2-work", &["2026-07-01"], false).await?;
         f.archive("vodafone-work", &["2026-06-01"], false).await?;
         let mut post = Outbox::default();
-        assert!(!run(&f, &mut post, true).await?);
+        let result = run(&f, &mut post, true).await?;
+        assert!(!result.success && !result.interrupted);
+        assert_eq!((result.pending, result.uncertain), (0, 0));
+        assert_eq!(result.accounts.len(), 3);
+        assert_eq!(result.problems.len(), 1);
+        assert_eq!(result.problems[0].account, "vodafone-work");
+        let work = &result.accounts[1];
+        assert_eq!((work.new, work.queued, work.errors), (1, 1, 0));
+        assert!(
+            result
+                .deliveries
+                .iter()
+                .all(|d| d.outcome == DeliveryOutcome::Sent)
+        );
         // Both earlier invoices and the new one, then one notification.
         assert_eq!(post.sent.len(), 4);
         for message in &post.sent[..3] {
@@ -70,7 +84,7 @@ async fn account_filter_covers_both_phases() -> Result<()> {
     f.archive("vodafone-work", &["2026-06-01"], false).await?;
     f.req.account = Some("o2-work".into());
     let mut post = Outbox::default();
-    assert!(run(&f, &mut post, true).await?);
+    assert!(run(&f, &mut post, true).await?.success);
     assert_eq!(post.sent.len(), 1);
     assert_eq!(f.rows().await?[0].mail_status, Status::Pending);
     Ok(())
@@ -86,7 +100,7 @@ async fn only_unattended_runs_and_sends_notify() -> Result<()> {
         let mut f = Fixture::new(command);
         f.req.dry_run = dry_run;
         let mut post = Outbox::default();
-        assert!(!run(&f, &mut post, unattended).await?);
+        assert!(!run(&f, &mut post, unattended).await?.success);
         assert!(alerts(&post).is_empty(), "{command}");
         if dry_run {
             assert_eq!(post.connects, 0);
@@ -97,7 +111,7 @@ async fn only_unattended_runs_and_sends_notify() -> Result<()> {
     f.archive("o2-work", &["2026-07-01", "2026-08-01"], false)
         .await?;
     let mut post = Outbox::with([Outcome::Unknown, Outcome::Rejected(550)]);
-    assert!(!run(&f, &mut post, true).await?);
+    assert!(!run(&f, &mut post, true).await?.success);
     let alerts = alerts(&post);
     assert_eq!(alerts.len(), 1);
     let alert = plain(alerts[0]);
@@ -111,13 +125,13 @@ async fn only_unattended_runs_and_sends_notify() -> Result<()> {
 async fn a_failed_notification_is_not_repeated() -> Result<()> {
     let f = Fixture::new("run");
     let mut post = Outbox::with([Outcome::Accepted, Outcome::Rejected(550)]);
-    assert!(!run(&f, &mut post, true).await?);
+    assert!(!run(&f, &mut post, true).await?.success);
     assert_eq!(alerts(&post).len(), 1);
     let mut post = Outbox {
         unavailable: true,
         ..Default::default()
     };
-    assert!(!run(&f, &mut post, true).await?);
+    assert!(!run(&f, &mut post, true).await?.success);
     assert!(post.sent.is_empty());
     assert_eq!(f.rows().await?.len(), 2);
     Ok(())
@@ -147,5 +161,43 @@ async fn a_blocked_start_notifies_but_an_unreliable_state_does_not() -> Result<(
     let mut post = Outbox::default();
     assert!(run(&f, &mut post, true).await.is_err());
     assert_eq!(post.connects, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn updates_arrive_in_order_while_the_command_runs() -> Result<()> {
+    let mut f = Fixture::new("run");
+    let (send, receive) = std::sync::mpsc::channel();
+    let reporter = Reporter::new(move |update| {
+        let name = match update {
+            Update::Problem(_) => "problem",
+            Update::Account(_) => "account",
+            Update::Delivery(_) => "delivery",
+            Update::NotificationFailed(_) => "notification",
+            _ => "other",
+        };
+        send.send(name).unwrap();
+    });
+    let mut post = Outbox::with([Outcome::Rejected(450), Outcome::Rejected(550)]);
+    let mut portal = Portal {
+        items: vec![invoice("2026-08-01", "bad"), invoice("2026-08-02", "8")],
+        ..Default::default()
+    };
+    f.req.account = Some("o2-work".into());
+    let result = run_with(
+        &f.req,
+        async |job, history| job.process(&mut portal, history).await,
+        &mut post,
+        true,
+        reporter,
+    )
+    .await?;
+    assert!(!result.success);
+    assert_eq!(result.pending, 1);
+    assert_eq!(result.deliveries[0].outcome, DeliveryOutcome::Rejected(450));
+    assert_eq!(
+        receive.iter().collect::<Vec<_>>(),
+        ["problem", "account", "delivery", "notification"]
+    );
     Ok(())
 }

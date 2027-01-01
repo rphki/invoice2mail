@@ -17,7 +17,15 @@ async fn run_with(
     req: &Request,
     visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
 ) -> Result<bool> {
-    workflow::run_with(req, visit, &mut None::<Mailer>, false).await
+    workflow::run_with(
+        req,
+        visit,
+        &mut None::<Mailer>,
+        false,
+        Reporter::new(|_| ()),
+    )
+    .await
+    .map(|result| result.success)
 }
 
 struct Fixture(PathBuf);

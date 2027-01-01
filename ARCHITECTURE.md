@@ -13,7 +13,9 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 | `delivery.rs` | SMTP phase, `resolve` and `resend` |
 | `mail/` | message encoding, SMTP client, `test-mail` |
 | `notify.rs` | text and submission of the failure notification |
-| `report.rs` | `status` and `outbox` |
+| `report.rs` | queries for `status` and `outbox` |
+| `results.rs` | result types and live updates of every command |
+| `console.rs` | the only module that prints results |
 | `state/`, `archive/` | SQLite history and PDF files |
 
 `Request::parse` validates command options, reads the selected TOML file and checks the account filter and mail requirements. It returns Clap errors with exit code 2 for invalid input. It never opens the keyring, contacts a provider or creates files. TOML diagnostics omit input lines and values.
@@ -30,6 +32,10 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 5. `delivery.rs` takes a snapshot of the pending rows in scope, ordered by issue date and ID. For each row it checks the account, its `send_mail` flag and the recipient, reads the verified PDF bytes and encodes the message. Only then does it connect. A local problem or an outage stores a reason without counting an attempt. After one failed connection, the remaining rows keep the same reason.
 6. Directly before submission the row becomes `sending`. The reply decides between `sent`, `pending` and `uncertain`. If a state update fails, sending stops and the next writer marks the row as uncertain.
 7. If an unattended `run` or `send` fails, `notify.rs` sends one summary directly. It is not queued. An interrupt or an unreliable state suppresses it. A second interrupt ends the process at once.
+
+## Results
+
+Commands return data. `run`, `download`, `send` and `resend` also pass every `Update` to a listener while they work, because a run can take minutes. `Reporter` builds the returned `RunResult` from the same updates. `console.rs` prints both and derives the exit code. Reasons are sanitized before they enter a result.
 
 ## Questions to the user
 

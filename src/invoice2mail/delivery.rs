@@ -1,11 +1,10 @@
-use std::collections::BTreeMap;
-
 use anyhow::{Context, Result, bail, ensure};
 
 use super::Request;
 use super::archive;
 use super::config::{Config, Mail};
 use super::mail::{self, Encoded, Mailer, Outcome, Pdf, Post};
+use super::results::{DeliveryOutcome, DeliveryResult, Reporter, Update};
 use super::state::{Event, History, Invoice, Status, Writer};
 use crate::prompt::Prompt;
 use crate::shutdown;
@@ -53,13 +52,6 @@ fn prepare(config: &Config, row: &Invoice) -> Result<Encoded, &'static str> {
         .map_err(|_| "Cannot encode message")
 }
 
-#[derive(Default)]
-struct Tally {
-    sent: usize,
-    failed: usize,
-    uncertain: usize,
-}
-
 /// Attempts each row at most once. An error means that the outcome of a
 /// delivery could not be recorded and that no further external action may follow.
 async fn deliver(
@@ -67,16 +59,22 @@ async fn deliver(
     writer: &mut Writer,
     post: &mut impl Post,
     rows: &[Invoice],
+    reporter: &mut Reporter,
 ) -> Result<()> {
     const STATE: &str = "Cannot reliably update delivery state. Sending stopped.";
-    let mut tallies = BTreeMap::<&str, Tally>::new();
+    let mut report = |row: &Invoice, outcome| {
+        reporter.emit(Update::Delivery(DeliveryResult {
+            account: row.account.clone(),
+            id: row.id,
+            outcome,
+        }))
+    };
     // Without a session, later invoices keep the same reason and stay queued.
     let mut outage: Option<String> = None;
     for row in rows {
         if shutdown::is_shutting_down() {
             break;
         }
-        let tally = tallies.entry(&row.account).or_default();
         let message = prepare(config, row).map_err(String::from);
         let ready = match (message, &outage) {
             (Err(reason), _) => Err(reason),
@@ -92,12 +90,11 @@ async fn deliver(
         let message = match ready {
             Ok(message) => message,
             Err(reason) => {
-                tally.failed += 1;
-                eprintln!("[{}] Invoice {} not sent. {reason}", row.account, row.id);
                 writer
                     .transition(row.id, Event::Blocked(&reason))
                     .await
                     .context(STATE)?;
+                report(row, DeliveryOutcome::Blocked(reason));
                 continue;
             }
         };
@@ -105,69 +102,56 @@ async fn deliver(
             .transition(row.id, Event::Start)
             .await
             .context(STATE)?;
+        // Report first. The attempt happened even if it cannot be recorded.
         let event = match post.submit(&message).await {
             Outcome::Accepted => {
-                tally.sent += 1;
-                println!("[{}] Invoice {} sent", row.account, row.id);
+                report(row, DeliveryOutcome::Sent);
                 Event::Accepted
             }
             Outcome::Rejected(code) => {
-                tally.failed += 1;
-                eprintln!(
-                    "[{}] Invoice {} rejected (SMTP {code}). It stays queued.",
-                    row.account, row.id
-                );
+                report(row, DeliveryOutcome::Rejected(code));
                 Event::Rejected(code)
             }
             Outcome::Unknown => {
-                tally.uncertain += 1;
-                eprintln!(
-                    "[{}] Invoice {} may have been sent. Check the destination, then use resolve.",
-                    row.account, row.id
-                );
+                report(row, DeliveryOutcome::Uncertain);
                 Event::UnknownOutcome
             }
         };
         writer.transition(row.id, event).await.context(STATE)?;
     }
-    for (account, t) in tallies {
-        println!(
-            "[{account}] {} sent, {} failed, {} uncertain",
-            t.sent, t.failed, t.uncertain
-        );
-    }
     Ok(())
 }
 
-/// Processes the pending deliveries in scope. Returns how many a preview found blocked.
+/// Processes the pending deliveries in scope.
 pub(super) async fn run(
     req: &Request,
     history: &mut History,
     post: &mut impl Post,
-) -> Result<usize> {
+    reporter: &mut Reporter,
+) -> Result<()> {
     let Some(reader) = history.reader() else {
-        return Ok(0);
+        return Ok(());
     };
     let mut rows = reader.outbox(req.account.as_deref()).await?;
     rows.retain(|row| row.mail_status == Status::Pending);
     let History::Write(writer) = history else {
-        let mut blocked = 0;
-        for row in &rows {
-            match prepare(&req.config, row) {
-                Ok(_) => println!("[{}] Would send invoice {}", row.account, row.id),
-                Err(reason) => {
-                    blocked += 1;
-                    eprintln!("[{}] Would block invoice {}. {reason}", row.account, row.id);
-                }
-            }
+        for row in rows {
+            let outcome = match prepare(&req.config, &row) {
+                Ok(_) => DeliveryOutcome::WouldSend,
+                Err(reason) => DeliveryOutcome::WouldBlock(reason.into()),
+            };
+            reporter.emit(Update::Delivery(DeliveryResult {
+                account: row.account,
+                id: row.id,
+                outcome,
+            }));
         }
-        return Ok(blocked);
+        return Ok(());
     };
-    deliver(&req.config, writer, post, &rows).await?;
-    Ok(0)
+    deliver(&req.config, writer, post, &rows, reporter).await
 }
 
-pub(super) async fn resolve(req: &Request, id: i64, sent: bool) -> Result<bool> {
+pub(super) async fn resolve(req: &Request, id: i64, sent: bool) -> Result<()> {
     let config = &req.config;
     let mut writer = Writer::existing(&config.state, &config.archive).await?;
     let row = writer.reader().get(id).await?;
@@ -176,24 +160,24 @@ pub(super) async fn resolve(req: &Request, id: i64, sent: bool) -> Result<bool> 
         "Invoice {id} is {}. Only uncertain deliveries can be resolved.",
         row.mail_status
     );
-    if sent {
-        writer.transition(id, Event::ConfirmSent).await?;
-        println!("Invoice {id} marked as sent.");
+    let event = if sent {
+        Event::ConfirmSent
     } else {
-        writer.transition(id, Event::Retry).await?;
-        println!("Invoice {id} queued. The next run or send delivers it.");
-    }
-    Ok(true)
+        Event::Retry
+    };
+    writer.transition(id, event).await
 }
 
+/// Returns nothing if the user declined.
 pub(super) async fn resend(
     req: &Request,
     id: i64,
     yes: bool,
     user: Option<&dyn Prompt>,
-) -> Result<bool> {
+    reporter: Reporter,
+) -> Result<Option<DeliveryOutcome>> {
     let mut post = req.config.mail.as_ref().map(|mail| Mailer::new(mail, user));
-    resend_with(req, id, yes, user, &mut post).await
+    resend_with(req, id, yes, user, &mut post, reporter).await
 }
 
 async fn resend_with(
@@ -202,7 +186,8 @@ async fn resend_with(
     yes: bool,
     user: Option<&dyn Prompt>,
     post: &mut impl Post,
-) -> Result<bool> {
+    mut reporter: Reporter,
+) -> Result<Option<DeliveryOutcome>> {
     let config = &req.config;
     let mut writer = Writer::existing(&config.state, &config.archive).await?;
     let row = writer.reader().get(id).await?;
@@ -223,14 +208,13 @@ async fn resend_with(
             row.recipient.as_deref().unwrap_or("-")
         );
         if !user.confirm(&question).await? {
-            println!("Nothing was sent.");
-            return Ok(false);
+            return Ok(None);
         }
     }
     writer.transition(id, Event::Resend).await?;
-    deliver(config, &mut writer, post, &[row]).await?;
+    deliver(config, &mut writer, post, &[row], &mut reporter).await?;
     post.close().await;
-    Ok(writer.reader().get(id).await?.mail_status == Status::Sent)
+    Ok(reporter.result.deliveries.pop().map(|d| d.outcome))
 }
 
 #[cfg(test)]

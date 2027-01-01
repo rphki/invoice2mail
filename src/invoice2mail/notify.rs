@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use super::config::Mail;
-use super::download::Problem;
 use super::mail::{Outcome, Post, compose};
+use super::results::{Problem, Reporter, Update};
 use super::state::{Invoice, Status};
 
 const SUBJECT: &str = "invoice2mail: action needed";
@@ -71,8 +71,8 @@ pub(super) fn summary(problems: &[Problem], deliveries: &[Invoice]) -> String {
 }
 
 /// Sends one message directly. It is neither queued nor repeated, and a failure
-/// is only logged.
-pub(super) async fn send(mail: &Mail, post: &mut impl Post, text: String) {
+/// is only reported.
+pub(super) async fn send(mail: &Mail, post: &mut impl Post, text: String, reporter: &mut Reporter) {
     let failure = match compose(mail, mail.notify(), SUBJECT, text, None) {
         Err(error) => error.to_string(),
         Ok(message) => match post.ready().await {
@@ -85,5 +85,5 @@ pub(super) async fn send(mail: &Mail, post: &mut impl Post, text: String) {
             },
         },
     };
-    eprintln!("Failure notification not sent. {failure}");
+    reporter.emit(Update::NotificationFailed(failure));
 }
