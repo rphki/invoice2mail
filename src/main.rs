@@ -4,6 +4,9 @@ mod cli;
 mod config;
 mod credentials;
 mod http;
+// IM-0007 will activate the new CLI after state and archive support land.
+#[cfg(test)]
+mod invoice2mail;
 mod keystore;
 mod mark;
 mod setup;
