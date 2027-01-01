@@ -1,0 +1,379 @@
+use std::fs::{self, File, OpenOptions};
+use std::path::Path;
+
+use anyhow::{Context, Result, bail, ensure};
+use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use sqlx::migrate::Migrator;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection, SqliteConnection};
+
+use crate::sources::SourceKind;
+
+#[cfg(test)]
+mod tests;
+
+static MIGRATIONS: Migrator = sqlx::migrate!("./migrations-invoice2mail");
+
+pub struct Reader {
+    db: SqliteConnection,
+}
+
+pub struct Writer {
+    reader: Reader,
+    // Keep the sidecar in place. Unlinking it would let another process lock a new inode.
+    _lock: File,
+}
+
+#[derive(sqlx::Type, Debug, PartialEq, Eq)]
+#[sqlx(rename_all = "lowercase")]
+pub enum Status {
+    Disabled,
+    Pending,
+    Sending,
+    Uncertain,
+    Sent,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Invoice {
+    pub id: i64,
+    pub account: String,
+    pub provider: String,
+    pub external_id: String,
+    pub number: String,
+    pub issued_on: NaiveDate,
+    pub relative_path: String,
+    pub sha256: String,
+    pub archived_at: DateTime<Utc>,
+    pub recipient: Option<String>,
+    pub mail_status: Status,
+    pub attempts: i64,
+    pub last_attempt_at: Option<DateTime<Utc>>,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+}
+
+#[derive(sqlx::FromRow, Debug, PartialEq, Eq)]
+pub struct Totals {
+    pub account: String,
+    pub latest: NaiveDate,
+    pub archived: i64,
+    pub disabled: i64,
+    pub pending: i64,
+    pub sending: i64,
+    pub uncertain: i64,
+    pub sent: i64,
+}
+
+async fn inspect(db: &mut SqliteConnection) -> Result<bool> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT lower(name) FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'",
+    )
+    .fetch_all(db)
+    .await?;
+    ensure!(
+        !tables.iter().any(|t| t == "uploaded_invoices"),
+        "Papermill database detected. Choose a fresh invoice2mail state path. Delivery records cannot be migrated."
+    );
+    ensure!(
+        tables
+            .iter()
+            .all(|t| matches!(t.as_str(), "invoices" | "_sqlx_migrations")),
+        "Unrecognized state database. Choose a fresh invoice2mail state path."
+    );
+    let invoices = tables.iter().any(|t| t == "invoices");
+    ensure!(
+        !invoices || tables.iter().any(|t| t == "_sqlx_migrations"),
+        "Unrecognized invoice schema"
+    );
+    Ok(invoices)
+}
+
+impl Reader {
+    pub async fn open(path: &Path) -> Result<Self> {
+        let options = SqliteConnectOptions::new().filename(path).read_only(true);
+        let mut db = SqliteConnection::connect_with(&options).await?;
+        ensure!(inspect(&mut db).await?, "Missing invoice2mail schema");
+        // Running the migrator, even for validation, would attempt DDL.
+        let applied: Vec<(i64, Vec<u8>, bool)> = sqlx::query_as(
+            "SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version",
+        )
+        .fetch_all(&mut db)
+        .await?;
+        ensure!(
+            applied
+                .iter()
+                .map(|(v, c, ok)| (*v, c.as_slice(), *ok))
+                .eq(MIGRATIONS
+                    .iter()
+                    .map(|m| (m.version, m.checksum.as_ref(), true))),
+            "Incompatible invoice2mail schema. Check the application version."
+        );
+        Ok(Self { db })
+    }
+
+    pub async fn preview(path: &Path) -> Result<Option<Self>> {
+        if !path.try_exists()? {
+            eprintln!("Preview: no state database found. Assuming empty invoice history.");
+            return Ok(None);
+        }
+        Self::open(path).await.map(Some)
+    }
+
+    pub async fn find(
+        &mut self,
+        account: &str,
+        provider: SourceKind,
+        external_id: &str,
+    ) -> Result<Option<Invoice>> {
+        Ok(sqlx::query_as(
+            "SELECT * FROM invoices WHERE account=? AND provider=? AND external_id=?",
+        )
+        .bind(account)
+        .bind(provider.name())
+        .bind(external_id)
+        .fetch_optional(&mut self.db)
+        .await?)
+    }
+
+    pub async fn totals(&mut self, account: Option<&str>) -> Result<Vec<Totals>> {
+        Ok(sqlx::query_as(
+            "SELECT account, max(issued_on) AS latest, count(*) AS archived,
+             sum(mail_status='disabled') AS disabled, sum(mail_status='pending') AS pending,
+             sum(mail_status='sending') AS sending, sum(mail_status='uncertain') AS uncertain,
+             sum(mail_status='sent') AS sent FROM invoices
+             WHERE (?1 IS NULL OR account=?1) GROUP BY account ORDER BY account",
+        )
+        .bind(account)
+        .fetch_all(&mut self.db)
+        .await?)
+    }
+
+    pub async fn list(&mut self, account: Option<&str>) -> Result<Vec<Invoice>> {
+        Ok(sqlx::query_as("SELECT * FROM invoices WHERE (?1 IS NULL OR account=?1) ORDER BY account, issued_on, id")
+            .bind(account).fetch_all(&mut self.db).await?)
+    }
+
+    pub async fn outbox(&mut self, account: Option<&str>) -> Result<Vec<Invoice>> {
+        Ok(sqlx::query_as(
+            "SELECT * FROM invoices WHERE mail_status IN ('pending','uncertain')
+            AND (?1 IS NULL OR account=?1) ORDER BY issued_on,id",
+        )
+        .bind(account)
+        .fetch_all(&mut self.db)
+        .await?)
+    }
+}
+
+fn private_file(path: &Path, exclusive: bool) -> Result<File> {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    Ok(options
+        .read(true)
+        .write(true)
+        .create(true)
+        .create_new(exclusive)
+        .open(path)?)
+}
+
+fn check_archive(archive: &Path, state: &Path, lock: &Path) -> Result<()> {
+    if !archive.try_exists()? {
+        return Ok(());
+    }
+    // The operator may have placed the state file inside the archive. Ignore
+    // only our own files and empty directories. Never follow directory links.
+    let mut dirs = vec![archive.canonicalize()?];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path == state || path == lock {
+                continue;
+            }
+            if entry.file_type()?.is_dir() {
+                dirs.push(path);
+            } else {
+                bail!(
+                    "Archive is not empty but invoice history is missing. Restore the matching state database or choose a new archive."
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Writer {
+    pub fn reader(&mut self) -> &mut Reader {
+        &mut self.reader
+    }
+
+    pub async fn open(path: &Path, archive: &Path) -> Result<Self> {
+        let parent = path.parent().context("Missing database directory")?;
+        let mut dirs = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            dirs.mode(0o700);
+        }
+        dirs.recursive(true).create(parent)?;
+        // Resolve aliases before choosing the lock name. Never initialize
+        // through a dangling symlink or use two names for a hard-linked file.
+        let path = if path.try_exists()? {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                ensure!(
+                    path.metadata()?.nlink() == 1,
+                    "Use a state database without hard links"
+                );
+            }
+            path.canonicalize()?
+        } else {
+            parent
+                .canonicalize()?
+                .join(path.file_name().context("Missing database file name")?)
+        };
+        let lock_path = path.with_added_extension("lock");
+        let lock = private_file(&lock_path, false)?;
+        lock.try_lock()
+            .context("Cannot acquire state lock. Another invoice2mail writer may be running.")?;
+
+        let fresh = !path.try_exists()?;
+        if fresh {
+            check_archive(archive, &path, &lock_path)?;
+            private_file(&path, true)?;
+        }
+        let options = SqliteConnectOptions::new().filename(&path);
+        if !fresh {
+            // Inspect legacy files before granting SQLite any write access.
+            let mut probe =
+                SqliteConnection::connect_with(&options.clone().read_only(true)).await?;
+            if !inspect(&mut probe).await? {
+                check_archive(archive, &path, &lock_path)?;
+            }
+            probe.close().await?;
+        }
+        let mut db = SqliteConnection::connect_with(&options).await?;
+        MIGRATIONS.run(&mut db).await?;
+        sqlx::query(
+            "UPDATE invoices SET mail_status='uncertain', last_error='Interrupted delivery'
+                     WHERE mail_status='sending'",
+        )
+        .execute(&mut db)
+        .await?;
+        Ok(Self {
+            reader: Reader { db },
+            _lock: lock,
+        })
+    }
+}
+
+pub struct ArchiveRecord<'a> {
+    pub account: &'a str,
+    pub provider: SourceKind,
+    pub external_id: &'a str,
+    pub number: &'a str,
+    pub issued_on: NaiveDate,
+    pub relative_path: &'a str,
+    pub sha256: &'a str,
+    pub delivery: Delivery<'a>,
+}
+
+pub enum Delivery<'a> {
+    Disabled,
+    Queue(&'a str),
+    Recovered(&'a str),
+}
+
+// Only fixed diagnostics cross the persistence boundary.
+pub enum Event {
+    ArchiveMismatch,
+    Start,
+    Accepted,
+    Rejected,
+    UnknownOutcome,
+    ConfirmSent,
+    Retry,
+    Resend,
+}
+
+fn timestamp() -> String {
+    Utc::now().to_rfc3339_opts(SecondsFormat::Micros, true)
+}
+
+impl Writer {
+    pub async fn insert(&mut self, invoice: ArchiveRecord<'_>) -> Result<i64> {
+        ensure!(
+            invoice.sha256.len() == 64 && invoice.sha256.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid invoice checksum"
+        );
+        ensure!(
+            !invoice.relative_path.is_empty()
+                && !invoice.relative_path.contains(['\\', ':', '\0'])
+                && invoice
+                    .relative_path
+                    .split('/')
+                    .all(|c| !matches!(c, "" | "." | "..")),
+            "Invalid relative archive path"
+        );
+        let (status, recipient) = match invoice.delivery {
+            Delivery::Disabled => (Status::Disabled, None),
+            Delivery::Queue(to) => (Status::Pending, Some(to)),
+            Delivery::Recovered(to) => (Status::Uncertain, Some(to)),
+        };
+        ensure!(
+            recipient.is_none_or(|to| !to.trim().is_empty()),
+            "Missing recipient"
+        );
+        let mut tx = self.reader.db.begin().await?;
+        let row = sqlx::query("INSERT INTO invoices
+            (account,provider,external_id,number,issued_on,relative_path,sha256,archived_at,recipient,mail_status)
+            VALUES (?,?,?,?,?,?,?,?,?,?)")
+            .bind(invoice.account).bind(invoice.provider.name()).bind(invoice.external_id)
+            .bind(invoice.number).bind(invoice.issued_on).bind(invoice.relative_path).bind(invoice.sha256)
+            .bind(timestamp()).bind(recipient).bind(status).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(row.last_insert_rowid())
+    }
+
+    pub async fn transition(&mut self, id: i64, event: Event) -> Result<()> {
+        use Status::*;
+        let (from, to, error) = match event {
+            Event::ArchiveMismatch => (Pending, Pending, Some("Archive file missing or changed")),
+            Event::Start => (Pending, Sending, None),
+            Event::Accepted => (Sending, Sent, None),
+            Event::Rejected => (Sending, Pending, Some("Delivery rejected")),
+            Event::UnknownOutcome => (Sending, Uncertain, Some("Delivery outcome unknown")),
+            Event::ConfirmSent => (Uncertain, Sent, None),
+            Event::Retry => (Uncertain, Pending, None),
+            Event::Resend => (Sent, Pending, None),
+        };
+        let mut tx = self.reader.db.begin().await?;
+        let result = sqlx::query(
+            "UPDATE invoices SET mail_status=?1, last_error=?2,
+            attempts=attempts + (?1='sending'),
+            last_attempt_at=CASE WHEN ?1='sending' THEN ?3 ELSE last_attempt_at END,
+            sent_at=CASE WHEN ?1<>'sent' THEN sent_at
+                         WHEN mail_status='uncertain' THEN coalesce(last_attempt_at, ?3)
+                         ELSE ?3 END
+            WHERE id=?4 AND mail_status=?5",
+        )
+        .bind(to)
+        .bind(error)
+        .bind(timestamp())
+        .bind(id)
+        .bind(from)
+        .execute(&mut *tx)
+        .await?;
+        ensure!(
+            result.rows_affected() == 1,
+            "Invoice {id} missing or in an incompatible delivery state"
+        );
+        tx.commit().await?;
+        Ok(())
+    }
+}
