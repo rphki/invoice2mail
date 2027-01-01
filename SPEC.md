@@ -2,7 +2,7 @@
 
 **Get your invoices delivered by email, even when your provider doesn't support it.**
 
-Design specification · 1 January 2027 · Implemented, not yet verified with real accounts
+Design specification · 1 January 2027 · Implemented, partly verified with real accounts
 
 Some providers require customers to sign in every month to download a PDF. With invoice2mail, a scheduled command checks those portals, saves each new invoice in a permanent local archive, and emails a copy to an address you choose. That address can belong to you, your accountant, or a document processing service.
 
