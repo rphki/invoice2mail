@@ -77,6 +77,7 @@ Done by the maintainer on macOS on 1 January 2027, after the fixes in [PR 18](ht
 - O2 sign-in with password and SMS code, listing and download with one account.
 - `test-mail`, `outbox` and `send` with the actual mail provider.
 - A repeated interactive run. It read the saved credentials from Keychain, asked for neither the password nor an SMS code and recognized the known invoices.
+- The macOS scheduling example, started once through `launchd`. The unattended run read the saved credentials from Keychain, found no new invoices and ended with exit code 0. A run at the scheduled time and a failure notification have not been observed yet.
 
 The automated checks passed on macOS and Linux with PR 16, and last on Windows with PR 15.
 
@@ -87,7 +88,7 @@ These need the maintainer, because they use real accounts, external mail or a de
 - Sign-in, listing and download at Vodafone, and two O2 accounts.
 - A check at the recipient that a sent invoice arrives with a readable PDF.
 - Saving and reading passwords in Credential Manager and Secret Service.
-- The scheduling examples on each system, including keyring access in the scheduled session and the `NUL` redirection on Windows.
+- The scheduling examples on Windows and Linux, including keyring access in the scheduled session and the `NUL` redirection on Windows.
 - The checks on all three systems and the release builds for this state.
 
 ## Decisions
