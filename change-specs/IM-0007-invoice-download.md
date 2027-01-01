@@ -22,7 +22,7 @@ IM-0002 through IM-0006 establish the provider, credential, configuration, state
 
 Enable `download`, `status`, `status --list`, and `outbox` with applicable filters and previews. Until IM-0010, direct users to the available explicit commands when invoked without a command. Never imply that mail has been sent.
 
-Remove setup and source wizards, sinks, bindings, Paperless, `mark`, the old transfer loop and obsolete migrations from the active application. Leave existing user files and Papermill keyring entries untouched. Remove the optional trace tool here.
+Remove setup and source wizards, sinks, bindings, Paperless, `mark`, the old transfer loop and obsolete migrations from the active application. Leave existing user files and Papermill keyring entries untouched.
 
 ## Behaviour
 
@@ -34,8 +34,6 @@ For a file without a row in an existing database, fetch the provider copy and co
 
 Rename the Cargo package, default binary, logging target, metadata and release workflow binary together. Keep the version unchanged. Connect the earlier modules and retire transitional callers. Have dry runs list prospective actions without downloading PDFs, migrating data, writing secrets, or connecting to SMTP.
 
-Remove `src/bin/papermill-trace.rs`, its Cargo target and feature, and direct dependencies used only by that feature. Refresh the lockfile and remove the trace-specific audit exception and rationale from `deny.toml`. Check the remaining dependency graph with all features enabled.
-
 ## Privacy and security
 
 Keep diagnostics free of personal data. Test the flow with invented provider responses, temporary archives and databases. Real-account verification requires separate authorization.
@@ -44,7 +42,7 @@ Keep diagnostics free of personal data. Test the flow with invented provider res
 
 ### Retire the trace tool and preserve its history
 
-The developer utility is not required for normal downloads. [IM-0001](IM-0001-repository-setup.md) records why the audit excluded its dependency chain through `chromiumoxide` and `zip`. Removing the unused tool reduces maintenance and lets us check the whole remaining graph.
+This work moved forward to [FIX-0002](FIX-0002-retire-trace-tool.md). The developer utility is not required for normal downloads. [IM-0001](IM-0001-repository-setup.md) records why the audit excluded its dependency chain through `chromiumoxide` and `zip`. Removing the unused tool reduces maintenance and lets us check the whole remaining graph.
 
 If portal behavior changes, first review any maintained fixes in [upstream Papermill](https://github.com/DASPRiD/papermill). Even if upstream development stops or the repository disappears, the fork retains the [original source](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/src/bin/papermill-trace.rs) and its [manifest](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/Cargo.toml) in the inherited history at commit `a6ef8f04df88a0ab6b74adc659991aa3390baf8d`.
 
@@ -61,4 +59,4 @@ That revision preserves source code only. Future compatibility, dependency avail
 
 ## Doc updates
 
-Update `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, `WORKFLOW.md`, `STATUS.md` and `CHANGELOG.md`. Correct inherited package and trace references where they describe the current product. Keep historical decisions intact.
+Update `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, `WORKFLOW.md`, `STATUS.md` and `CHANGELOG.md`. Correct inherited package references where they describe the current product. Keep historical decisions intact.

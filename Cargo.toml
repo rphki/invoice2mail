@@ -6,13 +6,6 @@ license = "BSD-2-Clause"
 description = "Pull invoices from telco-style portals into a Paperless-ngx instance."
 default-run = "papermill"
 
-[features]
-trace = ["dep:chromiumoxide", "dep:futures"]
-
-[[bin]]
-name = "papermill-trace"
-required-features = ["trace"]
-
 [dependencies]
 anyhow = "1.0"
 async-trait = "0.1"
@@ -40,10 +33,6 @@ toml = "1.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = { version = "2.5", features = ["serde"] }
-
-# Trace tool — only built with --features trace
-chromiumoxide = { version = "0.9", default-features = false, features = ["rustls", "zip8"], optional = true }
-futures = { version = "0.3", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust", "vendored"] }

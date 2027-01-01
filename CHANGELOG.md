@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Retry a rejected session once. Setup and password replacement now require successful portal authentication before saving credentials.
 - Store O2 device credentials separately for each account and login. The first interactive run may require SMS verification again.
 
+### Removed
+
+- Removed the optional `papermill-trace` recorder and its `trace` feature to eliminate the vulnerable `zip` dependency. Invoice downloads are unchanged.
+
 ### Fixed
 
 - Report missing invoice documents and skip conflicting references while processing other invoices. Repeated references appear once.
