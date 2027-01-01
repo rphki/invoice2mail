@@ -4,7 +4,7 @@
 
 invoice2mail downloads O2 and Vodafone invoices (Germany), archives the original PDFs on your computer and emails a copy to an address you choose. It is a command line program for Linux, macOS and Windows and a fork of [Papermill](https://github.com/DASPRiD/papermill).
 
-**There is no release yet.** Automated tests use simulated portals and a local mail server. Real accounts, real mailboxes and scheduled runs still need to be verified, see [the acceptance record](change-specs/IM-0011-finalize-invoice2mail.md).
+**There is no release yet.** Automated tests use simulated portals and a local mail server. O2 and mail delivery also work with a real account on macOS. Vodafone, scheduled runs and real use on Windows and Linux still need to be verified, see [the acceptance record](change-specs/IM-0011-finalize-invoice2mail.md).
 
 ## Install
 

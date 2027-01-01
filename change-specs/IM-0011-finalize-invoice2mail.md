@@ -70,13 +70,23 @@ Each scenario of section 8 in SPEC.md, with the automated tests in `src/` that c
 | Failure notification cannot be sent | `a_failed_notification_is_not_repeated` |
 | Missing SMTP password without a terminal | `only_a_verified_password_reaches_the_keyring`, `outages_and_oversized_messages_leave_the_queue_intact` |
 
+## Verified with real accounts
+
+Done by the maintainer on macOS on 1 January 2027, after the fixes in [PR 18](https://github.com/rphki/invoice2mail/pull/18) and [PR 19](https://github.com/rphki/invoice2mail/pull/19):
+
+- O2 sign-in with password and SMS code, listing and download with one account.
+- `test-mail`, `outbox` and `send` with the actual mail provider.
+- A repeated interactive run. It read the saved credentials from Keychain, asked for neither the password nor an SMS code and recognized the known invoices.
+
+The automated checks passed on macOS and Linux with PR 16, and last on Windows with PR 15.
+
 ## Open verification
 
 These need the maintainer, because they use real accounts, external mail or a desktop session. The program is not ready for a release before they are done.
 
-- Sign-in, listing and download at O2 and Vodafone, including an SMS code and two O2 accounts.
-- `test-mail` and one real invoice with the actual mail provider and recipient.
-- Saving and reading passwords in Keychain, Credential Manager and Secret Service.
+- Sign-in, listing and download at Vodafone, and two O2 accounts.
+- A check at the recipient that a sent invoice arrives with a readable PDF.
+- Saving and reading passwords in Credential Manager and Secret Service.
 - The scheduling examples on each system, including keyring access in the scheduled session and the `NUL` redirection on Windows.
 - The checks on all three systems and the release builds for this state.
 
