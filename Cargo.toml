@@ -23,8 +23,6 @@ crossterm = "0.29"
 directories = "6.0"
 hex = "0.4"
 inquire = "0.9"
-# 4.1 removed `use_native_store` from the library. Update when the credential code is rewritten.
-keyring = "~4.0.1"
 keyring-core = "1.0"
 rand = "0.10"
 regex = "1.12"
@@ -46,3 +44,12 @@ url = { version = "2.5", features = ["serde"] }
 # Trace tool — only built with --features trace
 chromiumoxide = { version = "0.9", default-features = false, features = ["rustls", "zip8"], optional = true }
 futures = { version = "0.3", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust", "vendored"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1.1"

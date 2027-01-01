@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Removed the unused asynchronous Linux Secret Service backend and its unmaintained dependencies. The CLI keeps the same credential stores and entry names.
 - Leave the keyring unchanged during previews and retain saved passwords after failed replacements.
 - Removed raw portal response dumps and sensitive HTTP diagnostics.
 
