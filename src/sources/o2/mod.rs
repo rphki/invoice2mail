@@ -54,10 +54,18 @@ fn describe(message: &str) -> String {
     "unexpected content".into()
 }
 
-#[derive(PartialEq)]
 struct DocumentRef {
+    /// Any contract that lists the bill can download it.
     subscription_id: u64,
     document_type: String,
+}
+
+/// O2 lists one bill under every contract it covers, so the contract does not
+/// distinguish documents.
+impl PartialEq for DocumentRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.document_type == other.document_type
+    }
 }
 
 pub struct O2Source {
@@ -205,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn filter_before_reporting_and_exclude_conflicts_across_contracts() {
+    fn filter_before_reporting_and_merge_bills_across_contracts() {
         let response: schemas::InvoiceListResponse = serde_json::from_str(
             r#"{"invoices":[
             {"date":[2025,12,31]},
@@ -219,8 +227,13 @@ mod tests {
         for entry in response.invoices {
             collect(&mut candidates, 10, entry);
         }
-        for id in [20, 10] {
-            collect(&mut candidates, id, serde_json::from_str(r#"{"date":[2026,1,1],"billDocuments":[{"billNumber":"01","documentType":"pdf"}]}"#).unwrap());
+        // Another contract lists the same bill 02. Bill 01 is ambiguous.
+        for (day, number, document_type) in [(2, "02", "pdf"), (1, "01", "other"), (1, "01", "pdf")]
+        {
+            let entry = format!(
+                r#"{{"date":[2026,1,{day}],"billDocuments":[{{"billNumber":"{number}","documentType":"{document_type}"}}]}}"#
+            );
+            collect(&mut candidates, 20, serde_json::from_str(&entry).unwrap());
         }
         let mut lookup = HashMap::new();
         let listing = candidates.finish(&mut lookup);
