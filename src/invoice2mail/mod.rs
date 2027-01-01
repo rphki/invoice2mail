@@ -8,6 +8,7 @@ mod config;
 mod delivery;
 mod download;
 mod mail;
+mod notify;
 mod report;
 mod state;
 #[cfg(test)]
@@ -40,7 +41,6 @@ struct Args {
 pub enum Command {
     /// Download invoices and process the outbox (default).
     #[default]
-    #[command(hide = true)]
     Run,
     /// Archive invoices and queue deliveries.
     Download,
@@ -93,15 +93,6 @@ impl Request {
         args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     ) -> Result<Self, clap::Error> {
         let args = Args::try_parse_from(args)?;
-        if matches!(args.command, None | Some(Command::Run)) {
-            return Err(invalid(
-                "Choose download or send. The combined run is not available yet.",
-            ));
-        }
-        Self::validate(args)
-    }
-
-    fn validate(args: Args) -> Result<Self, clap::Error> {
         let command = args.command.unwrap_or_default();
         if args.dry_run && !matches!(command, Command::Run | Command::Download | Command::Send) {
             return Err(invalid("Use --dry-run with run, download or send"));

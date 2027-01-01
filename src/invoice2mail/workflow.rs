@@ -4,9 +4,9 @@ use super::config::Config;
 use super::download::{self, Download};
 use super::mail::{Mailer, Post};
 use super::state::{History, Reader, Writer};
-use super::{Command, Request, delivery};
-use crate::shutdown;
+use super::{Command, Request, delivery, notify};
 use crate::sources::SourceError;
+use crate::{shutdown, tty};
 
 pub(super) async fn run(req: &Request) -> Result<bool> {
     let mut post = req.config.mail.as_ref().map(Mailer::new);
@@ -14,6 +14,7 @@ pub(super) async fn run(req: &Request) -> Result<bool> {
         req,
         async |job, history| download::portal(req.dry_run, job, history).await,
         &mut post,
+        tty::require().is_err(),
     )
     .await
 }
@@ -28,15 +29,33 @@ async fn open(config: &Config, dry_run: bool, create: bool) -> Result<History> {
     })
 }
 
-/// Downloads first, then delivers, under one writer lock.
+/// Downloads first, then delivers, under one writer lock. Without a terminal, a
+/// failed run or send reports its problems in one email.
 pub(super) async fn run_with(
     req: &Request,
     visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
     post: &mut impl Post,
+    unattended: bool,
 ) -> Result<bool> {
     let downloads = matches!(req.command, Command::Run | Command::Download);
     let sends = matches!(req.command, Command::Run | Command::Send);
-    let mut history = open(&req.config, req.dry_run, downloads).await?;
+    // Only these commands may contact SMTP. A terminal shows the errors itself.
+    let alert = req
+        .config
+        .mail
+        .as_ref()
+        .filter(|_| unattended && sends && !req.dry_run);
+    let mut history = match open(&req.config, req.dry_run, downloads).await {
+        Ok(history) => history,
+        Err(error) => {
+            if let Some(mail) = alert {
+                notify::send(mail, post, notify::unavailable()).await;
+            }
+            return Err(error);
+        }
+    };
+    // From here on, an error means that the state is unreliable. It ends the
+    // command without another external action, including a notification.
     let mut problems = Vec::new();
     if downloads {
         problems = download::run(req, &mut history, visit).await?;
@@ -56,9 +75,21 @@ pub(super) async fn run_with(
     println!("Total: {pending} pending, {uncertain} uncertain deliveries");
     // Mail that stays queued is expected after a download and in a preview.
     let undelivered = sends && !req.dry_run && pending > 0;
-    Ok(problems.is_empty()
-        && blocked == 0
-        && uncertain == 0
-        && !undelivered
-        && !shutdown::is_shutting_down())
+    let interrupted = shutdown::is_shutting_down();
+    let ok = problems.is_empty() && blocked == 0 && uncertain == 0 && !undelivered;
+    if !ok
+        && !interrupted
+        && let Some(mail) = alert
+    {
+        let rows = match history.reader() {
+            Some(reader) => reader.outbox(req.account.as_deref()).await?,
+            None => Vec::new(),
+        };
+        notify::send(mail, post, notify::summary(&problems, &rows)).await;
+    }
+    post.close().await;
+    Ok(ok && !interrupted)
 }
+
+#[cfg(test)]
+mod tests;

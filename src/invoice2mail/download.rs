@@ -36,6 +36,11 @@ pub struct Download<'a> {
 }
 
 impl Download<'_> {
+    #[cfg(test)]
+    pub fn account(&self) -> &Account {
+        self.account
+    }
+
     fn problem(&mut self, reason: impl Into<String>) {
         let problem = Problem {
             account: self.account.name.clone(),
@@ -47,7 +52,7 @@ impl Download<'_> {
 
     // Only portal errors can prompt a session retry. A state error is returned
     // to the outer loop so it stops before contacting another provider.
-    async fn process(
+    pub async fn process(
         &mut self,
         source: &mut dyn Source,
         history: &mut History,
@@ -255,4 +260,4 @@ pub(super) async fn run(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

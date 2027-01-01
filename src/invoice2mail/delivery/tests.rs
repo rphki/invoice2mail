@@ -12,25 +12,26 @@ use crate::sources::SourceError;
 const PDF: &[u8] = b"%PDF-1.7\nfixture\n%%EOF";
 const TO: &str = "receipts@example.org";
 
-struct Fixture {
-    root: PathBuf,
-    req: Request,
+pub(in crate::invoice2mail) struct Fixture {
+    pub root: PathBuf,
+    pub req: Request,
 }
 
 impl Fixture {
-    fn new(command: &str) -> Self {
+    pub fn new(command: &str) -> Self {
         let root =
             std::env::temp_dir().join(format!("invoice2mail-delivery-{}", rand::random::<u128>()));
         fs::create_dir(&root).unwrap();
-        let mut req =
-            Request::parse(["invoice2mail", command, "--config", "config.example.toml"]).unwrap();
+        let mut args = vec!["invoice2mail", "--config", "config.example.toml"];
+        args.extend((!command.is_empty()).then_some(command));
+        let mut req = Request::parse(args).unwrap();
         req.config.archive = root.join("pdf");
         req.config.state = root.join("state.db");
         Self { root, req }
     }
 
     /// Archives invoices of one account with the given issue dates.
-    async fn archive(&self, account: &str, dates: &[&str], recovered: bool) -> Result<()> {
+    pub async fn archive(&self, account: &str, dates: &[&str], recovered: bool) -> Result<()> {
         let config = &self.req.config;
         let mut writer = Writer::open(&config.state, &config.archive).await?;
         for date in dates {
@@ -64,7 +65,7 @@ impl Fixture {
         Ok(())
     }
 
-    async fn rows(&self) -> Result<Vec<Invoice>> {
+    pub async fn rows(&self) -> Result<Vec<Invoice>> {
         let mut rows = Reader::open(&self.req.config.state)
             .await?
             .list(None)
@@ -74,7 +75,7 @@ impl Fixture {
     }
 
     async fn send(&self, post: &mut Outbox) -> Result<bool> {
-        workflow::run_with(&self.req, no_portal, post).await
+        workflow::run_with(&self.req, no_portal, post, false).await
     }
 }
 
@@ -93,16 +94,16 @@ async fn no_portal(
 
 /// Accepts everything once the scripted outcomes are used up.
 #[derive(Default)]
-struct Outbox {
-    outcomes: VecDeque<Outcome>,
-    unavailable: bool,
-    limit: Option<usize>,
-    connects: usize,
-    sent: Vec<String>,
+pub(in crate::invoice2mail) struct Outbox {
+    pub outcomes: VecDeque<Outcome>,
+    pub unavailable: bool,
+    pub limit: Option<usize>,
+    pub connects: usize,
+    pub sent: Vec<String>,
 }
 
 impl Outbox {
-    fn with(outcomes: impl Into<VecDeque<Outcome>>) -> Self {
+    pub fn with(outcomes: impl Into<VecDeque<Outcome>>) -> Self {
         Self {
             outcomes: outcomes.into(),
             ..Default::default()

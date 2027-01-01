@@ -1,0 +1,151 @@
+use std::fs;
+
+use super::*;
+use crate::invoice2mail::delivery::tests::{Fixture, Outbox};
+use crate::invoice2mail::download::tests::{Portal, invoice};
+use crate::invoice2mail::mail::Outcome;
+use crate::invoice2mail::state::Status;
+
+const NOTIFY: &str = "To: me@example.com\r\n";
+
+/// O2 accounts work. Vodafone asks for a verification that nobody can complete.
+async fn run(f: &Fixture, post: &mut Outbox, unattended: bool) -> Result<bool> {
+    let mut portal = Portal {
+        items: vec![invoice("2026-08-01", "8")],
+        ..Default::default()
+    };
+    run_with(
+        &f.req,
+        async |job, history| {
+            if job.account().name == "vodafone-work" {
+                return Err(SourceError::VerificationRequired);
+            }
+            job.process(&mut portal, history).await
+        },
+        post,
+        unattended,
+    )
+    .await
+}
+
+fn alerts(post: &Outbox) -> Vec<&String> {
+    post.sent.iter().filter(|m| m.contains(NOTIFY)).collect()
+}
+
+/// Undoes quoted-printable line wrapping, enough to search for a command.
+fn plain(message: &str) -> String {
+    message.replace("=\r\n", "")
+}
+
+#[tokio::test]
+async fn default_and_explicit_run_cover_both_phases_despite_a_failed_account() -> Result<()> {
+    for command in ["", "run"] {
+        let f = Fixture::new(command);
+        f.archive("o2-work", &["2026-07-01"], false).await?;
+        f.archive("vodafone-work", &["2026-06-01"], false).await?;
+        let mut post = Outbox::default();
+        assert!(!run(&f, &mut post, true).await?);
+        // Both earlier invoices and the new one, then one notification.
+        assert_eq!(post.sent.len(), 4);
+        for message in &post.sent[..3] {
+            assert!(message.contains("To: receipts@example.org\r\n"));
+        }
+        let alert = plain(&post.sent[3]);
+        assert!(alert.contains(NOTIFY) && alert.contains("action needed"));
+        assert!(alert.contains("invoice2mail download --account vodafone-work"));
+        assert!(!alert.contains("o2-work") && !alert.contains("application/pdf"));
+        let rows = f.rows().await?;
+        assert_eq!(rows.len(), 4);
+        assert!(
+            rows.iter()
+                .all(|r| r.mail_status == Status::Sent || r.account == "o2-personal")
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn account_filter_covers_both_phases() -> Result<()> {
+    let mut f = Fixture::new("run");
+    f.archive("vodafone-work", &["2026-06-01"], false).await?;
+    f.req.account = Some("o2-work".into());
+    let mut post = Outbox::default();
+    assert!(run(&f, &mut post, true).await?);
+    assert_eq!(post.sent.len(), 1);
+    assert_eq!(f.rows().await?[0].mail_status, Status::Pending);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_unattended_runs_and_sends_notify() -> Result<()> {
+    for (command, dry_run, unattended) in [
+        ("run", false, false),
+        ("run", true, true),
+        ("download", false, true),
+    ] {
+        let mut f = Fixture::new(command);
+        f.req.dry_run = dry_run;
+        let mut post = Outbox::default();
+        assert!(!run(&f, &mut post, unattended).await?);
+        assert!(alerts(&post).is_empty(), "{command}");
+        if dry_run {
+            assert_eq!(post.connects, 0);
+            assert_eq!(fs::read_dir(&f.root)?.count(), 0);
+        }
+    }
+    let f = Fixture::new("send");
+    f.archive("o2-work", &["2026-07-01", "2026-08-01"], false)
+        .await?;
+    let mut post = Outbox::with([Outcome::Unknown, Outcome::Rejected(550)]);
+    assert!(!run(&f, &mut post, true).await?);
+    let alerts = alerts(&post);
+    assert_eq!(alerts.len(), 1);
+    let alert = plain(alerts[0]);
+    assert!(alert.contains("invoice2mail resolve 1 --sent"));
+    assert!(alert.contains("SMTP 550"));
+    assert!(!alert.contains("20260701"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_notification_is_not_repeated() -> Result<()> {
+    let f = Fixture::new("run");
+    let mut post = Outbox::with([Outcome::Accepted, Outcome::Rejected(550)]);
+    assert!(!run(&f, &mut post, true).await?);
+    assert_eq!(alerts(&post).len(), 1);
+    let mut post = Outbox {
+        unavailable: true,
+        ..Default::default()
+    };
+    assert!(!run(&f, &mut post, true).await?);
+    assert!(post.sent.is_empty());
+    assert_eq!(f.rows().await?.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_blocked_start_notifies_but_an_unreliable_state_does_not() -> Result<()> {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+    let f = Fixture::new("run");
+    let config = &f.req.config;
+    let lock = Writer::open(&config.state, &config.archive).await?;
+    let mut post = Outbox::default();
+    assert!(run(&f, &mut post, true).await.is_err());
+    assert_eq!(alerts(&post).len(), 1);
+    assert!(run(&f, &mut post, false).await.is_err());
+    assert_eq!(post.sent.len(), 1);
+    drop(lock);
+
+    let options = SqliteConnectOptions::new().filename(&config.state);
+    let mut db = SqliteConnection::connect_with(&options).await?;
+    sqlx::query(
+        "CREATE TRIGGER fail BEFORE INSERT ON invoices BEGIN SELECT RAISE(ABORT,'fixture'); END",
+    )
+    .execute(&mut db)
+    .await?;
+    db.close().await?;
+    let mut post = Outbox::default();
+    assert!(run(&f, &mut post, true).await.is_err());
+    assert_eq!(post.connects, 0);
+    Ok(())
+}

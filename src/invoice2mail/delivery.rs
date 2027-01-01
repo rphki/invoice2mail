@@ -162,11 +162,8 @@ pub(super) async fn run(
         }
         return Ok(blocked);
     };
-    let result = deliver(&req.config, writer, post, &rows).await;
-    if result.is_ok() {
-        post.close().await;
-    }
-    result.map(|()| 0)
+    deliver(&req.config, writer, post, &rows).await?;
+    Ok(0)
 }
 
 pub(super) async fn resolve(req: &Request, id: i64, sent: bool) -> Result<bool> {
@@ -239,4 +236,4 @@ async fn resend_with(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

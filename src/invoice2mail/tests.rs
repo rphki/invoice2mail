@@ -17,11 +17,11 @@ since = "2024-02-29"
 pub(super) const EXAMPLE: &str = include_str!("../../config.example.toml");
 
 fn request(args: &[&str]) -> Result<Request, clap::Error> {
-    Request::validate(Args::try_parse_from(
+    Request::parse(
         ["invoice2mail", "--config", "config.example.toml"]
             .into_iter()
             .chain(args.iter().copied()),
-    )?)
+    )
 }
 
 #[test]
@@ -136,11 +136,9 @@ fn archive_only_file_is_read_only_and_test_mail_requires_mail() {
     assert_eq!(config.archive, root.join("pdf"));
     assert_eq!(config.state, root.join("db/state.db"));
     assert!(config.mail.is_none());
-    let error = Request::validate(
-        Args::try_parse_from(args[..3].iter().copied().chain(["test-mail"])).unwrap(),
-    )
-    .err()
-    .unwrap();
+    let error = Request::parse(args[..3].iter().copied().chain(["test-mail"]))
+        .err()
+        .unwrap();
     assert_eq!(error.exit_code(), 2);
     assert!(error.to_string().contains("[mail]"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), LOCAL);
@@ -151,16 +149,4 @@ fn archive_only_file_is_read_only_and_test_mail_requires_mail() {
     assert!(!error.to_string().contains("sensitive-marker"));
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(root).unwrap();
-}
-
-#[test]
-fn active_commands_require_an_explicit_supported_action_before_loading_config() {
-    for command in [None, Some("run")] {
-        let args = ["invoice2mail", "--config", "missing.toml"]
-            .into_iter()
-            .chain(command);
-        let error = Request::parse(args).err().unwrap();
-        assert_eq!(error.exit_code(), 2);
-        assert!(error.to_string().contains("download or send"));
-    }
 }

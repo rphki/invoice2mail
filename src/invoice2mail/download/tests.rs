@@ -17,7 +17,7 @@ async fn run_with(
     req: &Request,
     visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
 ) -> Result<bool> {
-    workflow::run_with(req, visit, &mut None::<Mailer>).await
+    workflow::run_with(req, visit, &mut None::<Mailer>, false).await
 }
 
 struct Fixture(PathBuf);
@@ -50,7 +50,7 @@ impl Drop for Fixture {
     }
 }
 
-fn invoice(date: &str, number: &str) -> Invoice {
+pub(in crate::invoice2mail) fn invoice(date: &str, number: &str) -> Invoice {
     Invoice {
         issued_on: date.parse().unwrap(),
         invoice_number: number.into(),
@@ -59,9 +59,9 @@ fn invoice(date: &str, number: &str) -> Invoice {
 }
 
 #[derive(Default)]
-struct Portal {
-    items: Vec<Invoice>,
-    downloads: Vec<String>,
+pub(in crate::invoice2mail) struct Portal {
+    pub items: Vec<Invoice>,
+    pub downloads: Vec<String>,
 }
 
 impl Portal {

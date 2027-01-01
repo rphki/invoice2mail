@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -35,6 +35,13 @@ Share the command results and lock across both phases. Stop scheduling new work 
 ## Privacy and security
 
 Do not request SMS codes or wait for terminal input in scheduled runs. Attach no invoices to alerts. Omit secrets, raw portal responses, and customer details.
+
+## Decisions
+
+- **Unattended means that standard input is not a terminal.** systemd and launchd provide that. Windows Task Scheduler opens a console window, so the documented task redirects standard input from `NUL`. Otherwise the program would wait for input there and send no notification.
+- **A blocked start also notifies.** If the history cannot be opened, nothing external has happened yet, and the message contains only a fixed text. This includes a second run while another one is active.
+- **No notification after an unreliable state update or an interrupt.** Both end all external actions.
+- **Invoice numbers stay out of the message.** It names accounts, delivery IDs, issue dates, sanitized reasons and commands.
 
 ## Acceptance criteria
 
