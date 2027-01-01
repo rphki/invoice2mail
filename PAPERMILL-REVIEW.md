@@ -14,9 +14,9 @@ Papermill supports the filesystem and Paperless-ngx. Neither destination sends a
 
 ### Configuration and onboarding
 
-Named sources, reusable sinks, and per-pair bindings let Papermill route accounts to several destinations with different metadata. Even a user who only wants one directory must understand all three concepts. The documented setup wizard manages a TOML file. Changing file syntax alone would leave that complexity intact.
+Named sources, reusable sinks, and per-pair bindings let Papermill route accounts to several destinations with different metadata. Even a user who only wants one directory must understand all three concepts. The documented setup wizard manages a TOML file with this structure.
 
-The fork will expose one archive, one mail configuration, and a list of accounts in a hand-edited YAML file. An explicit `send_mail` flag keeps personal invoices local. The cost is losing per-destination routing, Paperless metadata, and configurable filename templates.
+The fork will expose one archive, one mail configuration, and a list of accounts in a hand-edited TOML file. An explicit `send_mail` flag keeps personal invoices local. The cost is losing per-destination routing, Paperless metadata, and configurable filename templates.
 
 [Configuration model](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/config.rs) · [Binding wizard](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/setup/sources/bindings.rs)
 
@@ -26,13 +26,19 @@ Papermill's `mark --until` can record existing invoices as handled, but it requi
 
 ## Reliability issues visible in the code
 
-### 1. How each project determines the start date
+Issue 1 is the most serious because invoices can go missing without any further error message.
+
+### 1. An interrupted transfer can lose older invoices permanently
 
 Papermill uses the latest invoice date recorded for a source as the inclusive start date for the next transfer. It then checks which destinations have already received each invoice in that date range.
 
 invoice2mail uses a fixed, inclusive `since` date from the configuration. Users can set it to the first day they want the tool to cover. SQLite tracks each invoice individually, so archiving a newer invoice leaves the start date unchanged.
 
-For example, suppose an August invoice has already been recorded and a July invoice becomes available later. Papermill's next transfer starts in August. With `since` set to July 1, invoice2mail still considers the July invoice and downloads it if it has no matching record.
+Papermill also processes invoices in the order the portal returns them. Suppose the list is August, July, June and the July download fails. August is already recorded, so the next transfer starts in August. July and June are never considered again, and later runs report success. Interrupting the run with Ctrl-C after August has the same effect. A test with a simulated portal confirmed the failed-download case. Whether the real portals list the newest invoice first remains to be checked.
+
+The same date limit affects new destinations. The README promises that adding a sink later backfills cleanly, but the new sink only receives invoices from the latest recorded date onward.
+
+Late invoices are affected as well. For example, suppose an August invoice has already been recorded and a July invoice becomes available later. Papermill's next transfer starts in August. With `since` set to July 1, invoice2mail still considers the July invoice and downloads it if it has no matching record.
 
 [Transfer order](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/transfer.rs#L32-L65) · [Date query](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/state.rs#L89-L103)
 
@@ -64,13 +70,39 @@ The runtime credential resolver stores prompted values before the provider authe
 
 Save new passwords only after successful authentication. Preserve the last verified password during failed replacement, network errors, or session expiry. Only explicit password rejection should trigger a replacement prompt.
 
+If the replacement is rejected too, Papermill reports that the keyring entry was cleared, although the rejected replacement remains stored. If O2 asks for the password again during sign-in, the client submits the same one repeatedly within its limit of 12 steps, which could lock the account.
+
 [Runtime resolver](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/credentials.rs#L27-L45) · [Retry logic](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/cli.rs#L171-L191) · [O2 session errors](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/sources/o2/client.rs#L30-L55)
 
 ### 6. Keyring access and diagnostics need narrower boundaries
 
-Papermill initializes the keyring before dispatching commands. The fork will access it only for operations needing secrets so users can inspect local status and the outbox even when the keyring is locked. O2 diagnostics can also include response headers and body excerpts or write raw responses to a temporary file on decoding errors. Keep errors useful with account, operation, and status information while omitting sensitive response contents.
+Papermill initializes the keyring before dispatching commands. Without an available keyring, even `--help` fails. On Linux, a locked keyring opens an unlock dialog, and the library waits up to a year for an answer by default. A scheduled run would hang. The fork will access it only for operations needing secrets so users can inspect local status and the outbox even when the keyring is locked. O2 diagnostics can also include response headers and body excerpts or write raw responses to a temporary file on decoding errors. Keep errors useful with account, operation, and status information while omitting sensitive response contents.
 
 [Startup](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/main.rs) · [O2 diagnostics](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/sources/o2/client.rs#L30-L85)
+
+### 7. Unattended O2 runs can request useless SMS codes
+
+If O2 asks for SMS verification, the client requests the code first and only then checks for an interactive terminal. Without one, it stops. Each scheduled run can therefore send another SMS that nobody can enter. Check for a terminal first and ask the user to run the command interactively.
+
+The refreshed device credential can also be lost. If O2 sets the cookie with a different domain or path than the loaded one, the client can store the old value again. That would make further SMS requests more likely.
+
+[SMS steps](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/sources/o2/auth.rs#L114-L150) · [Device credential](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/sources/o2/auth.rs#L306-L348)
+
+### 8. Runs are not isolated from each other
+
+Nothing prevents two transfers from running at the same time and delivering the same invoice twice. A dry run still creates and migrates the database and can store credentials. The fork will hold an exclusive lock for writing commands and keep dry runs free of local changes.
+
+[Database setup](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/state.rs#L23-L47) · [Transfer command](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/cli.rs#L193-L216)
+
+### 9. Some invoices are skipped without a message
+
+Both clients ignore list entries without a usable document. O2 takes the first document regardless of its type and only considers active mobile subscriptions, so the final invoice of a cancelled contract can be missed. The fork keeps the limit to active mobile subscriptions for now. Report skipped entries so that the user can download them manually.
+
+[O2 listing](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/sources/o2/mod.rs#L79-L116) · [O2 subscriptions](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/sources/o2/client.rs#L86-L108) · [Vodafone listing](https://github.com/DASPRiD/papermill/blob/v0.2.0/src/sources/vodafone/mod.rs#L66-L104)
+
+### 10. The critical paths have no tests
+
+The 23 existing tests cover helpers such as file names, configuration parsing, and the O2 proof of work. The transfer loop, database, credential handling, sign-in, and response parsing are untested. Cover them with simulated portals before changing provider code.
 
 ## Assumptions to verify
 

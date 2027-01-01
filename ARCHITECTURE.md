@@ -1,0 +1,138 @@
+# Architecture
+
+This document describes the code **as it exists in this repository today**. That is the inherited [Papermill v0.2.0](https://github.com/DASPRiD/papermill/tree/v0.2.0) source, still named `papermill` in `Cargo.toml`, with no functional changes.
+
+| Document | Question it answers |
+|---|---|
+| `ARCHITECTURE.md` | How does the code work now? |
+| [`SPEC.md`](SPEC.md) | What should invoice2mail do? |
+| [`PAPERMILL-REVIEW.md`](PAPERMILL-REVIEW.md) | Why does the plan depart from Papermill? |
+
+Update this file in the same pull request as any change that makes a statement here untrue. Once the specification is implemented, this file describes invoice2mail.
+
+## Overview
+
+Papermill is a single-binary Rust CLI (edition 2024, Tokio). A **source** signs in to a provider portal and downloads invoices. A **sink** delivers them to a destination. A **binding** connects one source instance to one sink instance and holds the settings for that pair.
+
+```mermaid
+flowchart LR
+    CLI[cli.rs] --> CFG[config.rs<br/>config.toml]
+    CLI --> TR[transfer.rs / mark.rs]
+    SETUP[setup/] --> CFG
+    CLI --> SETUP
+    TR --> SRC[Source trait<br/>vodafone, o2]
+    TR --> SNK[Sink trait<br/>filesystem, paperless]
+    TR --> DB[(state.rs<br/>state.db)]
+    SRC --> CRED[credentials.rs / keystore.rs<br/>OS keyring]
+    SNK --> CRED
+    SRC --> PORTAL((Provider portals))
+    SNK --> OUT((Directory or Paperless-ngx))
+```
+
+Everything runs sequentially in one process. There is no daemon, scheduler, process lock, or retry with backoff.
+
+## Modules
+
+| Path | Responsibility |
+|---|---|
+| `src/main.rs` | Set up logging and the keyring, install the Ctrl-C handler, run the CLI, map any error to exit code 1 |
+| `src/cli.rs` | Define commands, select source instances, build sinks, retry rejected credentials, print results |
+| `src/transfer.rs` | Transfer loop: list, skip known invoices, download, deliver, record |
+| `src/mark.rs` | Record listed invoices as delivered without downloading them |
+| `src/state.rs`, `migrations/` | SQLite access through SQLx and embedded migrations |
+| `src/config.rs` | TOML model, instance name validation, load and save, platform paths |
+| `src/credentials.rs` | Read a username and password from the keyring, or prompt for and store them |
+| `src/keystore.rs` | Thin wrapper around the OS keyring |
+| `src/http.rs` | Shared `reqwest` settings: 10 s connect timeout, 60 s total timeout, browser user agent |
+| `src/shutdown.rs`, `src/tty.rs` | Ctrl-C flag and the check for an interactive terminal |
+| `src/sources/` | `Source` trait, `sources!` registration macro, provider clients, source wizard |
+| `src/sinks/` | `Sink` trait, `sinks!` registration macro, destinations, sink wizards |
+| `src/setup/` | Interactive menus for sources, sinks, and bindings |
+| `src/bin/papermill-trace.rs` | Developer tool behind the `trace` feature that records Chromium network traffic |
+
+## Core interfaces
+
+`Source` (`src/sources/mod.rs`) has two asynchronous operations:
+
+- `list_invoices(since)` returns `Invoice { external_id, invoice_number, issued_on }`.
+- `download_invoice(invoice)` returns `InvoiceContent { bytes, filename, content_type }`. It requires an earlier `list_invoices` call on the same object, which fills an in-memory map from invoice number to portal document.
+
+Constructing a source through `SourceKind::build(instance_name)` also resolves credentials and signs in. Providers therefore depend directly on `credentials.rs`, and O2 also on `keystore.rs`.
+
+`SourceError` has two variants: `InvalidCredentials` and `Other`. The first also covers rejected sessions and API tokens, so callers cannot tell those apart from a wrong password.
+
+`Sink` (`src/sinks/mod.rs`) has one operation. `deliver(context)` returns a receipt with an optional reference.
+
+## Commands
+
+| Command | Behavior |
+|---|---|
+| `transfer <source>`, `--all`, `--kind <kind>` | Deliver new invoices. `--dry-run` skips PDF download, delivery, and upload records |
+| `mark <source>`, `--all`, `--kind <kind>` | Record invoices as delivered, optionally only up to `--until <date>` |
+| `setup` | Edit configuration and credentials interactively |
+
+With `--all` or `--kind`, a failing source does not stop the others. The process exits with 1 if any source failed.
+
+## Transfer flow
+
+1. `main` opens the OS keyring. If this fails, every command stops, including `--help`.
+2. `cli` loads the configuration, opens the database, and runs pending migrations. Both database steps also happen in a dry run.
+3. Sinks for the source's bindings are built. Paperless reads its token from the keyring.
+4. The source is built, which signs in to the portal.
+5. `state.last_issued_date` returns the newest issue date recorded for the source across all sinks. The listing is limited to invoices on or after that date.
+6. For each invoice, in the order the portal returned it, the loop looks up which sinks have no record. If there are any, it downloads the PDF once, delivers it to each, and inserts one row after each delivery.
+7. The first listing, download, delivery, or database error ends the transfer for that source.
+8. On `InvalidCredentials`, `cli` deletes the keyring entry and runs steps 4 to 7 once more, which prompts for new credentials.
+
+Ctrl-C sets a flag that is checked between invoices. The current invoice finishes first, and an interrupted run exits with 0 if nothing failed.
+
+## Providers
+
+| | Vodafone | O2 |
+|---|---|---|
+| Sign-in | Session start, then OAuth authorization code with PKCE | Multi-step callback chain with proof of work, password, and optional SMS code |
+| Session | Bearer token held in memory | Cookies held in memory |
+| Persisted after sign-in | Nothing | Device credential under one keyring entry shared by all O2 instances |
+| Contracts covered | Every billing account in the user info response | Active subscriptions of type `MOBILE` |
+| Document chosen | First document with category `invoice` | First document, whatever its type |
+| Invoice identity | Invoice number | Bill number |
+| PDF transport | Base64 inside JSON | Raw bytes |
+
+Both clients filter by date locally after fetching the full list. Entries without a matching document are skipped without a message. Neither client checks that the downloaded bytes are a PDF.
+
+The O2 chain requests the SMS before the code checks for an interactive terminal. It is limited to 12 steps. On decoding errors, the O2 client writes the raw response to a fixed file name in the system's temporary directory.
+
+## Destinations
+
+- **Filesystem:** Renders a path from root, optional subdirectory, optional year, and a file name template with `{date}`, `{number}`, and `{source}` (the provider kind). It writes directly to the final path. An existing file counts as a successful delivery.
+- **Paperless-ngx:** Uploads through the REST API and records the returned task ID. It does not wait for Paperless to finish processing the document.
+
+## Persistent data
+
+| Data | Location |
+|---|---|
+| Configuration | `config.toml` in the platform configuration directory from `directories::ProjectDirs("de", "dasprids", "papermill")` |
+| State | `state.db` in the corresponding data directory, in WAL mode |
+| Secrets | OS keyring, service `papermill` |
+
+Keyring accounts are `source:<instance>` for credentials as JSON, `sink:<instance>` for Paperless tokens, and `source:o2:device-jwt` for the O2 device credential. On Linux the keyring is the Secret Service, reached over D-Bus.
+
+The database has one table:
+
+```sql
+uploaded_invoices (
+    source_id, sink_id, external_id,   -- primary key
+    sink_reference,                    -- path, Paperless task ID, or 'manually-uploaded'
+    invoice_issued_at, uploaded_at
+)
+```
+
+A row means that one invoice reached one sink. Failed attempts, checksums, and invoice numbers separate from the external ID are not stored.
+
+## Build, test, and release
+
+- `ci.yml` runs formatting, Clippy, and tests on Ubuntu.
+- `cd.yml` builds release binaries for Linux x86-64 and ARM64 (musl), macOS ARM64, and Windows x86-64 when a GitHub release is published.
+- `release-plz.yml` manages versions and releases. It needs the `APP_CLIENT_ID` and `APP_PRIVATE_KEY` secrets.
+
+The 23 unit tests cover configuration parsing, file name handling, source registration, wizard action IDs, and the O2 proof of work. The transfer loop, database, credential handling, sign-in flows, and response parsing have no tests.

@@ -12,11 +12,13 @@ This document describes the planned CLI. The inherited Papermill code does not y
 
 invoice2mail is a fork of [Papermill by DASPRiD](https://github.com/DASPRiD/papermill), based on version 0.2.0. Papermill provides the portal clients and supports routing documents to multiple destinations. This fork focuses on one common workflow: archive every invoice and optionally forward it by email.
 
-The first release targets Vodafone Germany and O2 Germany. Keep the provider code under `src/sources/vodafone/` and `src/sources/o2/` to make upstream fixes easier to incorporate. Each provider handles authentication, lists invoices, and downloads a selected document. New providers implement the same interface. They need no knowledge of SMTP, SQLite, or archive layout.
+The first release targets Vodafone Germany and O2 Germany. Keep the provider code under `src/sources/vodafone/` and `src/sources/o2/` to make upstream fixes easier to incorporate. Each provider handles authentication, lists invoices, and downloads a selected document. New providers implement the same interface. They need no knowledge of SMTP, SQLite, the keyring, or archive layout.
+
+The inherited interface needs two changes. Pass credentials into the provider and return new device credentials to the caller, which decides whether to store them. Replace the single `InvalidCredentials` error with distinct errors for a rejected password, an expired or rejected session, and required verification. After an expired session, sign in again once with the same credentials. If that fails too, stop processing the account for this run.
 
 | Component | Responsibility |
 |---|---|
-| `config.yaml` | Define accounts, start dates, archive location, and delivery settings |
+| `config.toml` | Define accounts, start dates, archive location, and delivery settings |
 | Year directories | Keep the original PDF bytes permanently at a stable path |
 | `state.db` | Record invoice identity, archive integrity, and delivery status |
 | Outbox | Query outstanding deliveries in SQLite without moving files |
@@ -25,7 +27,7 @@ The fork replaces Papermill's setup wizards, named sinks, bindings, Paperless in
 
 ### Design philosophy
 
-invoice2mail is for individuals and small businesses who want to collect invoices on their own computers. The first run should be as simple as writing one YAML file and running one command in a terminal. Subsequent runs should work in the same user's signed-in desktop session.
+invoice2mail is for individuals and small businesses who want to collect invoices on their own computers. The first run should be as simple as writing one TOML file and running one command in a terminal. Subsequent runs should work in the same user's signed-in desktop session.
 
 - Keep one configuration file, one local archive, one SQLite database, and one OS keyring.
 - Send eligible invoices to one email address. A per-account switch keeps personal invoices local.
@@ -54,62 +56,68 @@ Use the platform defaults below unless `--config PATH` selects another configura
 
 | OS | Configuration | SQLite database |
 |---|---|---|
-| Linux | `~/.config/invoice2mail/config.yaml` | `~/.local/share/invoice2mail/state.db` |
-| macOS | `~/Library/Application Support/invoice2mail/config.yaml` | `~/Library/Application Support/invoice2mail/state.db` |
-| Windows | `%APPDATA%\invoice2mail\config.yaml` | `%LOCALAPPDATA%\invoice2mail\state.db` |
+| Linux | `~/.config/invoice2mail/config.toml` | `~/.local/share/invoice2mail/state.db` |
+| macOS | `~/Library/Application Support/invoice2mail/config.toml` | `~/Library/Application Support/invoice2mail/state.db` |
+| Windows | `%APPDATA%\invoice2mail\config.toml` | `%LOCALAPPDATA%\invoice2mail\state.db` |
 
 On Linux, honor `XDG_CONFIG_HOME` and `XDG_DATA_HOME` when set. The program never rewrites the configuration file. The following example uses fictional addresses.
 
-```yaml
-archive:
-  directory: "~/Documents/Invoices"
+```toml
+since = "2026-01-01"
 
-since: "2026-01-01"
+[archive]
+directory = "~/Invoices"
 
-mail:
-  host: "smtp.example.com"
-  port: 587
-  encryption: starttls
-  username: "sender@example.com"
-  from: "sender@example.com"
-  to: "receipts@example.org"
+[mail]
+host = "smtp.example.com"
+port = 587
+encryption = "starttls"
+username = "sender@example.com"
+from = "sender@example.com"
+to = "receipts@example.org"
+notify = "me@example.com"
 
-accounts:
-  - name: vodafone-work
-    provider: vodafone
-    username: "work@example.com"
-    send_mail: true
+[[accounts]]
+name = "vodafone-work"
+provider = "vodafone"
+username = "work@example.com"
+send_mail = true
 
-  - name: o2-work
-    provider: o2
-    username: "o2-work@example.com"
-    since: "2026-07-01"
-    send_mail: true
+[[accounts]]
+name = "o2-work"
+provider = "o2"
+username = "o2-work@example.com"
+since = "2026-07-01"
+send_mail = true
 
-  - name: o2-personal
-    provider: o2
-    username: "personal@example.com"
-    send_mail: false
+[[accounts]]
+name = "o2-personal"
+provider = "o2"
+username = "personal@example.com"
+send_mail = false
 ```
+
+Top-level keys such as `since` and `state` must appear before the first table header.
 
 ### Validation and defaults
 
-- Require `archive.directory`. Expand a leading `~/` to the user's home directory on all platforms. Resolve relative paths against the configuration file's directory. Accept native absolute paths, including Windows drive paths such as `'D:\Accounting\Invoices'` in YAML. Keep the archive and SQLite database on local storage.
+- Require `archive.directory`. Expand a leading `~/` to the user's home directory on all platforms. Resolve relative paths against the configuration file's directory. Accept native absolute paths, including Windows drive paths such as `'D:\Accounting\Invoices'` in TOML. Keep the archive and SQLite database on local storage. Avoid folders synchronized by a cloud service. On macOS, protected folders such as `~/Documents` can be inaccessible to scheduled programs.
+- Accept an optional top-level `state` key with the path of the SQLite database, for example `state = "~/Invoices-state/state.db"`. Apply the same path rules as for `archive.directory`.
 - Require at least one account. Each `name` is a unique, stable identifier containing lowercase ASCII letters, digits, and interior hyphens. Keep it when changing a login for the same account. Use a new ID for a different customer. Renaming an account can cause duplicate downloads and emails.
 - Require `provider` (`o2` or `vodafone`), `username`, and an explicit boolean `send_mail` per account. Require the SMTP username in `mail` when configured.
-- Require the complete `mail` block if any account enables delivery or the user runs `test-mail`. Accept one sender and one recipient. Require a successful TLS upgrade for `starttls` (typically port 587) or TLS from connection start for `tls` (typically port 465). Verify server certificates and never fall back to plaintext.
+- Require the complete `mail` block if any account enables delivery or the user runs `test-mail`. Accept one sender and one recipient. The optional `notify` address receives failure notifications and defaults to `from`. Require a successful TLS upgrade for `starttls` (typically port 587) or TLS from connection start for `tls` (typically port 465). Verify server certificates and never fall back to plaintext.
 - Reject unknown fields, duplicate keys, duplicate account IDs, invalid addresses, and missing or invalid effective dates before contacting a provider.
 
 ### Credentials and first use
 
-The OS keyring is the only persistent secret store. YAML contains usernames and connection settings. There is no password field, environment variable fallback, separate secrets file, setup wizard, or credentials subcommand. Never put passwords, SMS codes, or device credentials in SQLite, logs, or diagnostic files.
+The OS keyring is the only persistent secret store. The configuration file contains usernames and connection settings. There is no password field, environment variable fallback, separate secrets file, setup wizard, or credentials subcommand. Never put passwords, SMS codes, or device credentials in SQLite, logs, or diagnostic files.
 
-1. Open the keyring only when an operation needs a secret. `status` and `outbox` work without it. `download` needs only portal credentials. `send` needs only SMTP credentials and only when a message is ready to send.
+1. Open the keyring only when an operation needs a secret. `status` and `outbox` work without it. `download` needs only portal credentials. `send` needs only SMTP credentials and only when an invoice or a failure notification is ready to send.
 2. Use the `invoice2mail` service namespace. Scope portal credentials to provider, stable account name, and login. Scope SMTP credentials to host, port, and username. Keep the O2 device credential separate from the password and isolated per account and login.
-3. On a missing entry, prompt once in an interactive terminal with input hidden. Save a new password only after successful authentication to the relevant service. A locked or unavailable keyring is an access error, not a missing entry. Report the problem and explain how to unlock it.
-4. On explicit password rejection, offer one interactive replacement attempt. Keep the previous entry until its replacement succeeds. Session expiry, SMS challenges, network failures, and general authorization errors must never delete saved passwords.
-5. Load any saved O2 device credential before login. On first use, complete any SMS verification interactively. After successful login, persist a device credential whenever O2 issues or refreshes one. If the write fails, report the affected account and do not claim setup succeeded. Device recognition can reduce future prompts but O2 can still request verification.
-6. Without a terminal, never wait for input. If a secret is missing or verification is required, identify the affected account and ask the user to run the command interactively. Continue independent work and return a failure status. An SMTP authentication problem leaves deliveries queued.
+3. On a missing entry, prompt once in an interactive terminal with input hidden. Save a new password only after successful authentication to the relevant service. A locked or unavailable keyring is an access error, not a missing entry. In an interactive terminal, the operating system may ask the user to unlock it. Without a terminal, give up on keyring access after 30 seconds, report the problem, and explain how to unlock it. Enforce this limit in invoice2mail because the Linux keyring library otherwise waits for its unlock dialog for up to a year by default.
+4. On explicit password rejection, offer one interactive replacement attempt. Keep the previous entry until its replacement succeeds. Session expiry, SMS challenges, network failures, and general authorization errors must never delete saved passwords. Submit a password at most once per login attempt. If the portal asks for it again, treat that as a rejection.
+5. Load any saved O2 device credential before login. On first use, complete any SMS verification interactively. After successful login, persist a device credential whenever O2 issues or refreshes one. Make sure a refreshed credential replaces the loaded one even if the portal sets its cookie with a different domain or path. If the write fails, report the affected account and do not claim setup succeeded. Device recognition can reduce future prompts but O2 can still request verification.
+6. Without a terminal, never wait for input and never request an SMS code. Check for a terminal before asking O2 to send one. If a secret is missing or verification is required, identify the affected account and ask the user to run the command interactively. Continue independent work and return a failure status. An SMTP authentication problem leaves deliveries queued.
 
 A dry run may read the keyring and prompt for temporary input but never saves or replaces secrets, including O2 device credentials. Use a regular interactive run for initial setup.
 
@@ -198,15 +206,15 @@ ORDER BY issued_on, id;
 ## 5. Download and archive
 
 1. Validate configuration, acquire the writer lock, open SQLite, and check the schema. Recover interrupted deliveries as described in section 6.
-2. Sign in per account and process eligible invoices in ascending order of issue date and number. O2 initially supports active mobile subscriptions. If an SMS challenge requires a terminal and none is available, report an account error. Vodafone returns Base64-encoded content. O2 returns PDF bytes directly.
+2. Sign in per account and process eligible invoices in ascending order of issue date and number. O2 initially supports active mobile subscriptions. If an SMS challenge requires a terminal and none is available, report an account error. Vodafone returns Base64-encoded content. O2 returns PDF bytes directly. Report eligible entries without a usable document instead of skipping them silently.
 3. Skip known invoice identities. Report missing archive files without resetting delivery status. Losing a local copy must never trigger another email.
 4. Build the relative path `{year}/{date}_{account}_{number}.pdf` using the issue date, for example `2026/2026-07-01_o2-work_001234.pdf`. Replace path separators and unsafe characters in the invoice number. Keep all writes inside the archive root and reject path collisions.
-5. Fetch the complete PDF. Reject HTTP errors, empty responses, missing PDF headers, and missing trailing `%%EOF` markers. These checks detect obvious errors but cannot guarantee readability or rule out password protection. Compute SHA-256 over the original bytes.
+5. Fetch the complete PDF. Reject HTTP errors, empty responses, missing PDF headers, and files without a `%%EOF` marker in the last 1,024 bytes. These checks detect obvious errors but cannot guarantee readability or rule out password protection. Compute SHA-256 over the original bytes.
 6. Create a unique temporary file exclusively in the target year directory. Write all bytes, flush and sync the file, then publish it atomically on the same filesystem without replacing an existing file. Sync directory changes where supported. Clean up temporary files owned by the failed operation.
 7. Once the archive file is durable, insert the invoice in a SQLite transaction. Set `pending` and the recipient for mail-enabled accounts, or `disabled` and a null recipient for archive-only accounts. The new row also prevents future duplicate downloads.
 8. Continue after an individual invoice failure. If login or listing fails, continue with the next account. Previously queued mail remains eligible even after a portal failure. If SQLite cannot reliably persist state, stop before taking further external actions.
 
-**Recovery after publication but before commit.** If the target file exists without a matching row, fetch the original from the provider and compare checksums. If they match, keep the existing file and complete the missing insert. Otherwise, including when comparison is impossible, report the conflict and neither overwrite nor send the file. A filename alone never authorizes an attachment.
+**Recovery after publication but before commit.** If the target file exists without a matching row, fetch the original from the provider and compare checksums. If they match, keep the existing file and insert the missing row. For a mail-enabled account, use `uncertain` with zero attempts instead of `pending`. The same situation arises after restoring an older database backup, when the invoice may already have been sent, so the user must decide. For an archive-only account, use `disabled`. Otherwise, including when comparison is impossible, report the conflict and neither overwrite nor send the file. A filename alone never authorizes an attachment.
 
 ## 6. Email delivery
 
@@ -222,23 +230,34 @@ Send one plain MIME message per invoice using authenticated SMTP over TLS, for e
 2. Check account authorization and recipient. Read the archive file and compare its checksum with SQLite. Attach only the verified bytes. Record a clear error and block delivery if the file is missing or changed.
 3. Check the encoded MIME message against applicable size limits. Local validation and configuration failures leave the invoice pending without incrementing `attempts`.
 4. Immediately before SMTP submission, conditionally update `pending` to `sending`, increment `attempts`, and set `last_attempt_at` in one transaction. Proceed only after a successful commit affecting exactly one row.
-5. After a final positive SMTP response, set `sent` and `sent_at` and clear `last_error`. If non-acceptance is certain, such as a failed connection before transmission or an explicit rejection, restore `pending` and save a sanitized error.
+5. After a final positive SMTP response, set `sent` and `sent_at` and clear `last_error`. If non-acceptance is certain, such as a failed connection before transmission or an explicit rejection, restore `pending` and save a sanitized error. Treat only failures to connect, sign in, or negotiate TLS and explicit 4xx or 5xx replies as certain.
 6. If acceptance is unknown, such as a lost connection after transmission without a final response, set `uncertain`. On the next writer startup, after acquiring the lock, convert any leftover `sending` rows to `uncertain`. Show these in the outbox and never retry them automatically.
 
 ### Resolving an uncertain delivery
 
-Check the destination first. If receipt is confirmed, `resolve ID --sent` records `sent` using the last attempt time as the submission timestamp. Otherwise, `resolve ID --retry` allows another attempt by setting `pending`. An explicit `resend` requeues a selected sent invoice and processes it immediately in isolation. Keep the previous `sent_at` until the next confirmed success. The table records the latest outcome and an attempt count rather than a complete attempt history.
+Check the destination first. If receipt is confirmed, `resolve ID --sent` records `sent` using the last attempt time as the submission timestamp, or the current time if the database has no recorded attempt. Otherwise, `resolve ID --retry` allows another attempt by setting `pending`. An explicit `resend` requeues a selected sent invoice and processes it immediately in isolation. Keep the previous `sent_at` until the next confirmed success. The table records the latest outcome and an attempt count rather than a complete attempt history.
 
 **Delivery guarantee.** A `sent` record means the SMTP server accepted the message or the user manually confirmed delivery. It cannot prove downstream forwarding or successful import. SMTP and SQLite cannot share a transaction, so exactly-once delivery cannot be guaranteed.
 
+SMTP sign-in uses a username and password. Providers that require OAuth are outside the first release. Microsoft has [announced](https://techcommunity.microsoft.com/blog/exchange/reminder-smtp-auth-basic-authentication-will-be-disabled-by-default-soon/4583078) a gradual rollout from the end of January 2027 that disables password sign-in for Exchange Online SMTP by default.
+
 Before scheduling runs, verify the recipient's sender allowlist, attachment rules, and message size limit. For example, [Lexware Office](https://help.lexware.de/de-form/articles/617947-belege-per-e-mail-an-lexware-office-senden-anleitung-fur-belegsender) currently requires an approved sender, rejects password-protected documents, and limits total email size to 20 MB. Check one real invoice at the destination. A test message without an attachment cannot verify document processing.
+
+### Failure notifications
+
+A failed scheduled run is easy to miss on a desktop computer. If `run` or `send` ends with exit code `1` without an interactive terminal and a `mail` block exists, send one summary email to `notify`. Never send it to `to`, which may be an automated document inbox.
+
+- Use a distinct subject, such as "invoice2mail: action needed". List each affected account or delivery, a sanitized error, and the command that resolves it. Attach no invoices and include no secrets or portal responses.
+- Send the message directly after both phases. Do not record it in the outbox or retry it. A persistent problem produces one message per scheduled run until it is resolved.
+- If the notification cannot be sent, for example because the keyring is locked or SMTP itself is failing, log that and keep exit code `1`. These failures remain visible only in the diagnostics.
+- `download` never contacts SMTP, and a dry run never sends mail, so neither sends notifications. Interactive runs show errors in the terminal instead.
 
 ## 7. Migration and operation
 
-- Use a fresh database in a separate location when switching from Papermill. If the legacy `uploaded_invoices` table exists, stop with a migration notice. A previous sink delivery does not establish email submission. Leave the original TOML configuration and database untouched.
+- Use a fresh database in a separate location when switching from Papermill. If the legacy `uploaded_invoices` table exists, stop with a migration notice. A previous sink delivery does not establish email submission. Leave Papermill's configuration and database untouched.
 - Set each account's `since` to the first invoice date that still needs processing. Review the queue before the first send. If only some invoices from that day were already handled, reconcile them manually before enabling automated delivery.
-- Back up the configuration, archive, and SQLite database together. If a populated archive has no corresponding database, block the first write and explain how to restore the database or select a new archive. PDFs alone cannot reconstruct delivery history.
-- After a successful interactive run, schedule a daily `invoice2mail` run in the same user session and monitor its exit code and diagnostics. Never log credentials, tokens, PDF contents, or full portal responses. Keep real configuration, archives, and local state out of version control.
+- Back up the configuration, archive, and SQLite database together while invoice2mail is not running. Include `state.db-wal` if it exists. A restored older database cannot know what was sent after the backup. Invoices whose PDFs are still in the archive become `uncertain`. If the PDFs are missing too, they are downloaded and sent again. If a populated archive has no corresponding database, block the first write and explain how to restore the database or select a new archive. PDFs alone cannot reconstruct delivery history.
+- After a successful interactive run, schedule a daily `invoice2mail` run in the same user session and monitor its exit code and diagnostics. Never log credentials, tokens, PDF contents, or full portal responses. Create the archive, database, and any log files so that only the current user can read them where the platform supports it. Keep real configuration, archives, and local state out of version control.
 
 ## 8. Acceptance criteria
 
@@ -250,7 +269,8 @@ Before scheduling runs, verify the recipient's sender allowlist, attachment rule
 | An eligible older invoice appears late | Discover it despite newer records |
 | Personal account with `send_mail: false` | Archive only, with no retroactive delivery after enabling mail |
 | Crash during file write | No incomplete PDF at the final path |
-| Crash after publication and before SQLite commit | Verify and register the existing copy without duplicating it |
+| Crash after publication and before SQLite commit | Verify and register the existing copy as `uncertain`, or `disabled` for an archive-only account |
+| Older database restored beside a newer archive | Previously archived invoices become `uncertain` and are not sent automatically |
 | SMTP rejects a message | Keep the PDF and retry via `send` without a portal login |
 | SMTP outcome unknown or crash before recording it | Block automatic retries until manual resolution |
 | Archived content changes before delivery | Block delivery and show the reason in the outbox |
@@ -260,6 +280,9 @@ Before scheduling runs, verify the recipient's sender allowlist, attachment rule
 | First interactive run and repeat run | Store verified passwords once and reuse them while valid |
 | Two O2 accounts | A device credential issued or refreshed for one account never changes the other's entry |
 | Rejected replacement or expired session | Preserve the existing password |
-| Locked keyring | Local status and outbox queries work. Secret-dependent operations report the problem |
-| Scheduled run requiring SMS | Report the account without waiting for input and continue independent work |
+| Locked keyring | Local status and outbox queries work. Without a terminal, secret-dependent operations report the problem within 30 seconds |
+| Scheduled run requiring SMS | Report the account without requesting an SMS or waiting for input, and continue independent work |
+| Session rejected during a run | Sign in again once and keep the saved password |
+| Scheduled run fails for one account | Process the other accounts, then send one summary to `notify` and none to `to` |
+| Failure notification cannot be sent | Log the problem and keep exit code `1` |
 | Missing SMTP password without a terminal | Keep the invoice queued for a later interactive send |
