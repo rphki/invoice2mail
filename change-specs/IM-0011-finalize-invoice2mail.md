@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -41,6 +41,48 @@ Use invented examples and local test doubles. Keep credentials, invoices, local 
 - All acceptance scenarios have evidence or a clearly identified verification gap. Do not claim release readiness while required checks are outstanding.
 - The public project description, executable name, examples, and platform support agree.
 - Audit decisions, upstream attribution and license notices remain documented. No version change or release is triggered.
+
+## Evidence
+
+Each scenario of section 8 in SPEC.md, with the automated tests in `src/` that cover it. They use simulated portals, a local mail server and invented data.
+
+| Scenario | Evidence |
+|---|---|
+| Invoices before, on and after the start date; repeated run; late older invoice | `inclusive_order_repeat_late_arrival_and_missing_copy` |
+| Two invoices on one day, one fails | `individual_failures_and_path_collisions_leave_other_accounts_available` |
+| Personal account with `send_mail = false` | the same test, and `identity_path_and_recipient_are_fixed_at_archive_time` |
+| Crash during file write | `interrupted_write_never_publishes_and_only_removes_owned_temp` |
+| Crash before the SQLite commit; older database restored | `restored_files_require_verification_and_never_enter_the_send_queue`, `recovered_invoices_support_both_decisions` |
+| SMTP rejects a message | `attempt_each_pending_invoice_once_in_date_order`, `explicit_replies_are_definite_and_a_lost_reply_is_unknown` |
+| SMTP outcome unknown, or a crash before recording it | the same tests, `a_failed_state_update_stops_sending_and_becomes_uncertain`, `readers_leave_sending_untouched_until_next_writer_recovers_it` |
+| Archived content changes before delivery | `local_problems_block_delivery_without_an_attempt` |
+| Two concurrent writers | `writer_lock_survives_contention_and_releases_on_process_exit` |
+| Dry run | `preview_never_downloads_or_writes`, `preview_changes_nothing`, `only_unattended_runs_and_sends_notify` |
+| Platform defaults and path overrides | `defaults_use_platform_roots_and_overrides_follow_config_location` |
+| First interactive run and repeat run | `reuse_verified_password_and_isolate_device_refresh`, `only_a_verified_password_reaches_the_keyring` |
+| Two O2 accounts | `reuse_verified_password_and_isolate_device_refresh` |
+| Rejected replacement or expired session | `replace_only_after_success_and_never_in_preview`, `stop_after_second_session_failure_without_replacing_password` |
+| Locked keyring | `missing_and_locked_are_distinct_and_never_request_background_input`, `stalled_backend_does_not_hold_up_shutdown` |
+| Scheduled run requiring SMS | the terminal check precedes the request in `src/sources/o2/auth.rs`; continuing with other accounts is covered by `default_and_explicit_run_cover_both_phases_despite_a_failed_account` |
+| Session rejected during a run | `stop_after_second_session_failure_without_replacing_password` |
+| Scheduled run fails for one account | `default_and_explicit_run_cover_both_phases_despite_a_failed_account` |
+| Failure notification cannot be sent | `a_failed_notification_is_not_repeated` |
+| Missing SMTP password without a terminal | `only_a_verified_password_reaches_the_keyring`, `outages_and_oversized_messages_leave_the_queue_intact` |
+
+## Open verification
+
+These need the maintainer, because they use real accounts, external mail or a desktop session. The program is not ready for a release before they are done.
+
+- Sign-in, listing and download at O2 and Vodafone, including an SMS code and two O2 accounts.
+- `test-mail` and one real invoice with the actual mail provider and recipient.
+- Saving and reading passwords in Keychain, Credential Manager and Secret Service.
+- The scheduling examples on each system, including keyring access in the scheduled session and the `NUL` redirection on Windows.
+- The checks on all three systems and the release builds for this state.
+
+## Decisions
+
+- **`chrono` stays for now.** `RUSTSEC-2026-0543` reports it as unmaintained, without a known vulnerability. It is used for issue dates and timestamps across the providers, the archive and SQLx. Replacing it during this step would touch all tested storage code without a security benefit. The exception in `deny.toml` remains, and a replacement needs its own change spec. Reconsider it if a vulnerability is reported.
+- **No version change.** The package keeps version 0.2.0 until a release is requested.
 
 ## Doc updates
 

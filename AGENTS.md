@@ -2,14 +2,14 @@
 
 The only instruction file for all coding agents (Claude Code, Codex, Cursor and others) and people working in this repository.
 
-invoice2mail: a command line program for Linux, macOS and Windows that downloads invoices from O2 and Vodafone, archives the PDFs locally and queues them for email. It is a fork of [Papermill](https://github.com/DASPRiD/papermill).
+invoice2mail: a command line program for Linux, macOS and Windows that downloads invoices from O2 and Vodafone, archives the PDFs locally and delivers them by email. It is a fork of [Papermill](https://github.com/DASPRiD/papermill).
 
-**The rewrite is in progress.** The package and program are named `invoice2mail`. SMTP delivery is pending. Until the rewrite is finished, `SPEC.md` describes the target and `ARCHITECTURE.md` the code as it is.
+**The rewrite is implemented but not released.** `SPEC.md` describes the intended behaviour and `ARCHITECTURE.md` the code. Real accounts, mailboxes and scheduled sessions are unverified, see [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md).
 
 | File | What it contains | Read it when |
 |---|---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the existing code: modules, data flow, storage | always, before you work on code |
-| [SPEC.md](SPEC.md) | what invoice2mail will do | you implement or change behaviour |
+| [SPEC.md](SPEC.md) | what invoice2mail does and why | you implement or change behaviour |
 | [PAPERMILL-REVIEW.md](PAPERMILL-REVIEW.md) | known problems of the inherited code | you reuse or replace inherited code |
 | [WORKFLOW.md](WORKFLOW.md) | setup, branches, checks, GitHub Actions, releases, GitHub settings | you start or submit work, or a release is requested |
 | [change-specs/](change-specs/README.md) | one spec per change or fix, naming rules, template | you start or implement a change |
