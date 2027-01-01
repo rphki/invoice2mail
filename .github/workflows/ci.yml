@@ -1,25 +1,94 @@
 name: CI
 
+# Pull requests, pushes and merges start no checks: the local checks apply
+# (AGENTS.md). The full run on all platforms is mandatory before a release,
+# release.yml calls this workflow for it.
 on:
-  push:
-    branches: [main]
+  # Dependabot only (nobody has tested those changes locally), on Ubuntu only.
+  # The jobs are skipped for every other author, see their `if`.
   pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - ".github/workflows/**"
+  # Weekly, audit only, so that newly published advisories are noticed
+  # without a code change (Mondays, 06:00 UTC).
+  schedule:
+    - cron: "0 6 * * 1"
+  # On demand; untick the systems that are not needed.
+  workflow_dispatch:
+    inputs:
+      linux:
+        description: Linux
+        type: boolean
+        default: true
+      macos:
+        description: macOS
+        type: boolean
+        default: true
+      windows:
+        description: Windows
+        type: boolean
+        default: true
+  # Called by release.yml, always with all systems.
+  workflow_call:
+    inputs:
+      linux:
+        type: boolean
+        default: true
+      macos:
+        type: boolean
+        default: true
+      windows:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+
+concurrency:
+  # In a release run `github.workflow` is "Release", so a CI run on the same
+  # ref does not interfere with it.
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    name: fmt + clippy + test
+  deps:
+    name: Dependencies (cargo deny)
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+
+  test:
+    name: Format, Clippy and tests (${{ matrix.os }})
+    if: github.event.pull_request.user.login == 'dependabot[bot]' || inputs.linux || inputs.macos || inputs.windows
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ${{ inputs.macos && 'macos-latest' || 'none' }}
+          - ${{ inputs.windows && 'windows-latest' || 'none' }}
+          - ${{ (inputs.linux || github.event_name == 'pull_request') && 'ubuntu-latest' || 'none' }}
+        exclude:
+          - os: none
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --all-targets
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --all-targets --locked
