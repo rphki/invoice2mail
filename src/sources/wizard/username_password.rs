@@ -2,12 +2,8 @@ use anyhow::Context;
 use async_trait::async_trait;
 
 use crate::config::{self, Config};
-use crate::credentials::open_source;
-use crate::credentials::{delete_source_credentials, prompt_and_save_for_kind};
-use crate::keystore::{self, source_account};
-use crate::setup::prompts::{
-    FailureChoice, WizardAction, pause, prompt_failure_choice, render_header,
-};
+use crate::credentials::{Account, Mode};
+use crate::setup::prompts::{WizardAction, pause, render_header};
 use crate::sources::SourceKind;
 use crate::sources::wizard::SourceWizard;
 
@@ -46,56 +42,26 @@ impl Action {
 #[async_trait]
 impl SourceWizard for UsernamePasswordSourceWizard {
     async fn add(&self, config: &mut Config, name: &str) -> anyhow::Result<bool> {
-        prompt_and_save_for_kind(self.kind, name)?;
-
-        loop {
-            match open_source(self.kind, name).await {
-                Ok(_) => {
-                    config
-                        .add_source_instance(name, self.kind)
-                        .context("Failed to add source instance")?;
-                    config::save(config)?;
-
-                    return Ok(true);
-                }
-                Err(error) => match prompt_failure_choice(&anyhow::Error::from(error))? {
-                    FailureChoice::Retry => {
-                        prompt_and_save_for_kind(self.kind, name)?;
-                    }
-                    FailureChoice::SaveAnyway => {
-                        config
-                            .add_source_instance(name, self.kind)
-                            .context("Failed to add source instance")?;
-                        config::save(config)?;
-
-                        println!();
-                        println!("Source \"{name}\" saved (verification skipped).");
-                        pause()?;
-
-                        return Ok(true);
-                    }
-                    FailureChoice::Cancel => {
-                        delete_source_credentials(name).ok();
-
-                        println!();
-                        println!("Cancelled. Nothing saved.");
-                        pause()?;
-
-                        return Ok(false);
-                    }
-                },
-            }
-        }
+        verify(self.kind, name).await?;
+        config
+            .add_source_instance(name, self.kind)
+            .context("Failed to add source instance")?;
+        config::save(config)?;
+        Ok(true)
     }
 
     fn print_summary(&self, _config: &Config, name: &str, prefix: &str) {
-        let creds_present = keystore::read_secret(&source_account(name))
-            .ok()
-            .flatten()
-            .is_some();
-        let creds_label = if creds_present { "set" } else { "missing" };
-
-        println!("{prefix}Credentials: {creds_label}");
+        let label = match (Account {
+            kind: self.kind,
+            name,
+        })
+        .present()
+        {
+            Ok(true) => "set",
+            Ok(false) => "missing",
+            Err(_) => "keyring unavailable",
+        };
+        println!("{prefix}Credentials: {label}");
     }
 
     fn actions(&self) -> Vec<WizardAction> {
@@ -124,16 +90,27 @@ impl SourceWizard for UsernamePasswordSourceWizard {
     }
 
     fn on_delete(&self, name: &str) -> anyhow::Result<()> {
-        delete_source_credentials(name).ok();
-
-        Ok(())
+        Account {
+            kind: self.kind,
+            name,
+        }
+        .remove()
     }
 
     fn on_rename(&self, old: &str, new: &str) -> anyhow::Result<()> {
-        keystore::rename(&source_account(old), &source_account(new))?;
-
-        Ok(())
+        Account {
+            kind: self.kind,
+            name: old,
+        }
+        .rename(new)
     }
+}
+
+async fn verify(kind: SourceKind, name: &str) -> anyhow::Result<()> {
+    Account { kind, name }
+        .run(Mode::Setup, |_| async { Ok(()) })
+        .await?;
+    Ok(())
 }
 
 async fn reenter_credentials(
@@ -144,48 +121,12 @@ async fn reenter_credentials(
     crumbs.push("Re-enter credentials".to_string());
     render_header(crumbs);
 
-    let previous = keystore::read_secret(&source_account(name))?;
-    prompt_and_save_for_kind(kind, name)?;
-
-    loop {
-        match open_source(kind, name).await {
-            Ok(_) => {
-                println!();
-                println!("Credentials accepted.");
-                pause()?;
-                crumbs.pop();
-
-                return Ok(());
-            }
-            Err(error) => match prompt_failure_choice(&anyhow::Error::from(error))? {
-                FailureChoice::Retry => {
-                    prompt_and_save_for_kind(kind, name)?;
-                }
-                FailureChoice::SaveAnyway => {
-                    println!();
-                    println!("Credentials saved (verification skipped).");
-                    pause()?;
-                    crumbs.pop();
-
-                    return Ok(());
-                }
-                FailureChoice::Cancel => {
-                    if let Some(prev) = previous {
-                        keystore::write_secret(&source_account(name), &prev)?;
-                    } else {
-                        delete_source_credentials(name).ok();
-                    }
-
-                    println!();
-                    println!("Cancelled. Credentials restored.");
-                    pause()?;
-                    crumbs.pop();
-
-                    return Ok(());
-                }
-            },
-        }
-    }
+    let result = verify(kind, name).await;
+    crumbs.pop();
+    result?;
+    println!("Credentials accepted.");
+    pause()?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 updated: 2027-01-01
 ---
 
@@ -49,3 +49,9 @@ Never echo secrets or persist SMS codes. A preview may prompt but never modifies
 ## Doc updates
 
 Update `ARCHITECTURE.md`, `SECURITY.md` where relevant, and `CHANGELOG.md`. Document any required change to the keyring dependency reviewed in IM-0001.
+
+## Implementation notes
+
+- The inherited CLI looks up the current login by provider and instance until the configuration supplies it. With no login entry it can read the legacy Papermill credentials. New secrets use scoped invoice2mail entries. The old shared O2 device entry is ignored.
+- The keyring dependency remains at 4.0.x. A dedicated native thread bounds noninteractive access without making Tokio wait for a stalled call at shutdown. A timeout ends the wait, but cannot cancel a native operation already in progress.
+- Tests use an isolated store, synthetic cookies and a stalled worker in a subprocess with a simulated deadline. Native keyring access, live logins and scheduled runs on the three platforms remain unverified.
