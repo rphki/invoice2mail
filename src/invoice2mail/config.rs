@@ -128,6 +128,15 @@ fn address(value: &str) -> bool {
         })
 }
 
+pub(super) fn valid_account_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
 fn nonblank(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains(char::is_control)
 }
@@ -225,12 +234,7 @@ impl Config {
         let mut accounts = Vec::with_capacity(input.accounts.len());
         for a in input.accounts {
             ensure!(
-                !a.name.is_empty()
-                    && !a.name.starts_with('-')
-                    && !a.name.ends_with('-')
-                    && a.name
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                valid_account_name(&a.name),
                 "Invalid account name. Use lowercase letters, digits and interior hyphens"
             );
             ensure!(names.insert(a.name.clone()), "Duplicate account name");

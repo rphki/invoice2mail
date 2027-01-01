@@ -42,6 +42,7 @@ The active Papermill CLI processes accounts sequentially in one process. It has 
 | `src/transfer.rs` | Transfer loop: list, skip known invoices, download, deliver, record |
 | `src/mark.rs` | Record listed invoices as delivered without downloading them |
 | `src/state.rs`, `migrations/` | Inherited Papermill delivery records |
+| `src/invoice2mail/archive/` | PDF checks, publication and verified delivery reads, compiled in tests until IM-0007 |
 | `src/invoice2mail/state/`, `migrations-invoice2mail/` | Separate invoice history, delivery transitions and writer lock, compiled in tests until IM-0007 |
 | `src/config.rs` | Inherited Papermill TOML model, instance name validation, load and save, platform paths |
 | `src/invoice2mail/` | New CLI and read-only configuration parser, compiled in tests until IM-0007 |
@@ -179,6 +180,17 @@ The [invoice2mail migration](migrations-invoice2mail/20270101000000_invoices.sql
 - Before migration, the writer inspects existing databases read-only and rejects Papermill's `uploaded_invoices`. Without an invoice schema, an archive containing files other than the state file and its lock blocks initialization. Restore the matching database or use an empty archive.
 - New rows start as `disabled` or `pending`. Verified existing files without a row start as `uncertain` if mail is enabled. A disabled row has no recipient or delivery transition. A guarded update claims a pending invoice as `sending` and counts the attempt. Acceptance records `sent`, rejection restores `pending`, and an unknown outcome records `uncertain`. The next writer converts abandoned `sending` rows to `uncertain` before returning. Only explicit confirmation or retry resolves uncertainty. Resending preserves the previous submission timestamp until confirmation.
 - Insertions and guarded transitions commit before returning. No transaction spans a portal or SMTP operation.
+
+### invoice2mail PDF archive
+
+[IM-0006](change-specs/IM-0006-pdf-archive.md) adds local archive operations. The active Papermill filesystem sink remains unchanged. IM-0007 will connect portal downloads, publication and the invoice store.
+
+- Paths use the invoice issue date, stable account name and invoice number, for example `2026/2026-07-01_o2-work_001234.pdf`. The number keeps leading zeros. Each character outside ASCII letters, digits, dot, hyphen and underscore becomes an underscore. Stored paths must match this layout before use.
+- The bytes must start with `%PDF-` and contain a complete `%%EOF` within the final 1,024 bytes. These checks cannot establish readability or detect password protection. SHA-256 covers the original bytes. Delivery reads return the same bytes they verify against the stored digest.
+- The writer exclusively creates a random temporary file in the year directory, writes and syncs it, then publishes a hard link at the final name. Filesystems without hard links fail safely. The operation removes its temporary name on handled errors. A hard crash can leave a temporary name behind.
+- Existing targets are never overwritten. Matching checksums identify an existing copy, while differing checksums signal a conflict. Read failures stop publication. The caller must check database path ownership before registering an identical copy. Only a verified copy without a row qualifies for recovery as uncertain or local-only.
+- Use a private local archive with trusted parent directories. On Linux and macOS, `rustix` opens the archive root and year without following symlinks. File operations use the open year directory descriptor. New directories use mode 0700 and files 0600, subject to the umask. Directory changes are synced.
+- Windows checks for reparse points and holds directory handles without delete sharing during file operations. Files inherit the directory ACL. File data is synced, but there is no portable directory sync on Windows. The Windows implementation relies on the parent path remaining stable.
 
 ## Build, test, and release
 

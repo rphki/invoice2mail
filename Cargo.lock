@@ -2836,6 +2836,7 @@ dependencies = [
  "rand 0.10.5",
  "regex",
  "reqwest",
+ "rustix 1.1.7",
  "secrecy",
  "serde",
  "serde_json",
