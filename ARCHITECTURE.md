@@ -88,6 +88,27 @@ Ctrl-C sets a flag that is checked between invoices. The current invoice finishe
 
 ## Providers
 
+### Where our knowledge of the portal APIs comes from
+
+invoice2mail inherited both clients from [Papermill v0.2.0](https://github.com/DASPRiD/papermill/tree/v0.2.0). They use the HTTP interfaces behind the MeinVodafone and Mein O2 customer portals. The [upstream README](https://github.com/DASPRiD/papermill/blob/v0.2.0/README.md#extending) describes `papermill-trace`, an optional tool for recording Chromium network traffic to study portal behaviour. The repository documents that method but does not establish how each individual endpoint was discovered.
+
+The Rust clients make the requests directly during normal use. Neither Chromium nor the recorder is required to download invoices. The repository contains no provider guarantee that these interfaces will remain stable. A portal change can break a client even when the website still works in a browser.
+
+For each provider, start with the code that describes the affected part of the exchange.
+
+| Question | Vodafone | O2 |
+|---|---|---|
+| How does sign-in work? | [auth.rs](src/sources/vodafone/auth.rs) | [auth.rs](src/sources/o2/auth.rs) |
+| How are accounts, invoices, and documents requested? | [client.rs](src/sources/vodafone/client.rs) | [client.rs](src/sources/o2/client.rs) |
+| Which response fields does the client expect? | [schemas.rs](src/sources/vodafone/schemas.rs) | [schemas.rs](src/sources/o2/schemas.rs) |
+| How are portal records mapped to invoices? | [mod.rs](src/sources/vodafone/mod.rs) | [mod.rs](src/sources/o2/mod.rs) |
+
+When a portal changes, check [upstream Papermill](https://github.com/DASPRiD/papermill) for relevant fixes. Record confirmed changes in the adapter and cover them with synthetic test data. Keep raw traffic, credentials, and customer data out of the repository.
+
+The recorder is still present in the inherited code. [IM-0007](change-specs/IM-0007-invoice-download.md) proposes removing it and explains the dependency concerns. The [historical source in this fork](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/src/bin/papermill-trace.rs) remains available independently of upstream. Any future reuse requires a fresh compatibility, dependency, and privacy review.
+
+### Current provider behaviour
+
 | | Vodafone | O2 |
 |---|---|---|
 | Sign-in | Session start, then OAuth authorization code with PKCE | Multi-step callback chain with proof of work, password, and optional SMS code |
