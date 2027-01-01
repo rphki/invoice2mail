@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand, error::ErrorKind};
 
 mod config;
+mod state;
 #[cfg(test)]
 mod tests;
 

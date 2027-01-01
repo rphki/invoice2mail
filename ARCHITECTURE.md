@@ -31,7 +31,7 @@ flowchart LR
     SNK --> OUT((Directory or Paperless-ngx))
 ```
 
-The CLI processes accounts sequentially in one process. There is no daemon, scheduler, process lock, or retry with backoff.
+The active Papermill CLI processes accounts sequentially in one process. It has no daemon, scheduler, process lock or retry with backoff.
 
 ## Modules
 
@@ -41,7 +41,8 @@ The CLI processes accounts sequentially in one process. There is no daemon, sche
 | `src/cli.rs` | Define commands, select source instances, build sinks and print results |
 | `src/transfer.rs` | Transfer loop: list, skip known invoices, download, deliver, record |
 | `src/mark.rs` | Record listed invoices as delivered without downloading them |
-| `src/state.rs`, `migrations/` | SQLite access through SQLx and embedded migrations |
+| `src/state.rs`, `migrations/` | Inherited Papermill delivery records |
+| `src/invoice2mail/state/`, `migrations-invoice2mail/` | Separate invoice history, delivery transitions and writer lock, compiled in tests until IM-0007 |
 | `src/config.rs` | Inherited Papermill TOML model, instance name validation, load and save, platform paths |
 | `src/invoice2mail/` | New CLI and read-only configuration parser, compiled in tests until IM-0007 |
 | `src/credentials.rs` | Resolve credentials, retry sign-in and persist verified secrets |
@@ -157,7 +158,7 @@ New entries use the `invoice2mail` service. Keys consist of a purpose and a SHA-
 
 Until the configuration supplies usernames, a separate login entry identifies the current username by provider and instance. If absent, the Papermill CLI can read its legacy `source:<instance>` JSON. Normal runs leave those entries untouched. The old shared `source:o2:device-jwt` is ignored. Paperless continues to use `papermill` entries named `sink:<instance>`.
 
-The database has one table:
+The inherited Papermill database has one application table.
 
 ```sql
 uploaded_invoices (
@@ -168,6 +169,16 @@ uploaded_invoices (
 ```
 
 A row means that one invoice reached one sink. Failed attempts, checksums, and invoice numbers separate from the external ID are not stored.
+
+### invoice2mail state during the transition
+
+The [invoice2mail migration](migrations-invoice2mail/20270101000000_invoices.sql) is independent of Papermill migrations. The active CLI continues to use the inherited store until IM-0007. The new store uses one `invoices` row per account, provider and external ID. A separate unique constraint protects the relative PDF path. Each row keeps the original invoice number as text, issue date, SHA-256 checksum, UTC archive time, recipient, delivery state, attempts, timestamps and a fixed diagnostic. SQLx tracks migration checksums separately.
+
+- A reader opens an existing database read-only and verifies migration versions and checksums. A preview with no database warns and assumes empty history. Status totals, detailed lists and the pending and uncertain outbox query the database independently of configured accounts.
+- A writer holds an exclusive OS lock on a sibling file such as `state.db.lock` for its entire lifetime. Keep one writer across download and send. The file stays in place after the OS releases the lock. New files use mode 0600 and new directories 0700 on Unix.
+- Before migration, the writer inspects existing databases read-only and rejects Papermill's `uploaded_invoices`. Without an invoice schema, an archive containing files other than the state file and its lock blocks initialization. Restore the matching database or use an empty archive.
+- New rows start as `disabled` or `pending`. Verified existing files without a row start as `uncertain` if mail is enabled. A disabled row has no recipient or delivery transition. A guarded update claims a pending invoice as `sending` and counts the attempt. Acceptance records `sent`, rejection restores `pending`, and an unknown outcome records `uncertain`. The next writer converts abandoned `sending` rows to `uncertain` before returning. Only explicit confirmation or retry resolves uncertainty. Resending preserves the previous submission timestamp until confirmation.
+- Insertions and guarded transitions commit before returning. No transaction spans a portal or SMTP operation.
 
 ## Build, test, and release
 

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -49,3 +49,7 @@ Keep the database on local storage with user-only access where supported. Store 
 ## Doc updates
 
 Update `ARCHITECTURE.md` with the schema, migration boundary, and lock lifetime.
+
+## Implementation notes
+
+The new store and its migration set remain separate from the active executable until IM-0007. Tests use temporary databases and a second process to exercise lock contention and release on exit. Native Windows and Linux lock behaviour remains unverified. Archive publication and verification belong to IM-0006. Command execution and network delivery follow in later steps.
