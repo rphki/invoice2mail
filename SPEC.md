@@ -140,7 +140,7 @@ invoice2mail [--config PATH] [--account NAME] [--dry-run] [COMMAND]
 | `invoice2mail` or `invoice2mail run` | Download and archive first, then process the outbox, including earlier pending items |
 | `invoice2mail download` | Archive new invoices and queue eligible deliveries without contacting SMTP |
 | `invoice2mail send` | Process pending deliveries from the archive without contacting providers |
-| `invoice2mail status` | Show each account's start date, latest invoice date, and counts by archive and delivery status |
+| `invoice2mail status` | Show each account's start date, latest invoice date, and counts by archive and delivery status, then the latest run |
 | `invoice2mail status --list` | List all invoices with local ID, account, path, and delivery status |
 | `invoice2mail outbox` | Show pending and uncertain deliveries with ID, account, date, number, recipient, status, attempts, and last error |
 | `invoice2mail resolve 42 --sent` | Mark an uncertain delivery complete after checking receipt manually |
@@ -164,7 +164,7 @@ invoice2mail status --list
 
 ## 4. SQLite schema
 
-Use one application table. SQLx may track migrations separately. Store timestamps in UTC using a consistent RFC 3339 representation. Keep issue dates as calendar dates and invoice numbers as text to preserve leading zeros.
+Use one table for invoices and one for the run history. SQLx may track migrations separately. Store timestamps in UTC using a consistent RFC 3339 representation. Keep issue dates as calendar dates and invoice numbers as text to preserve leading zeros.
 
 ```sql
 CREATE TABLE invoices (
@@ -196,6 +196,8 @@ FROM invoices
 WHERE mail_status = 'pending'
 ORDER BY issued_on, id;
 ```
+
+The second table records each `run`, `download` and `send`: command, account filter, whether the run was unattended, start, end, outcome and the per-account counts with sanitized errors. Write the entry before the first external action and complete it at the end. The next writer marks an abandoned entry as interrupted. Previews leave no entry. See [IM-0014](change-specs/IM-0014-run-history.md).
 
 **Invoice identity.** Both current providers use the invoice number as the external ID. Collapse identical references in a listing. If the same number points to conflicting documents, report the conflict before overwriting any lookup entry and skip that invoice. A provider that issues distinct invoices with identical numbers must supply a stable disambiguating key.
 

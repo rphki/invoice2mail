@@ -2,7 +2,13 @@ use anyhow::Result;
 use chrono::NaiveDate;
 
 use super::Request;
-use super::state::{Invoice, Reader, Totals};
+use super::state::{Invoice, Reader, Run, Totals};
+
+pub struct Overview {
+    pub accounts: Vec<AccountStatus>,
+    /// The latest run of any account.
+    pub last_run: Option<Run>,
+}
 
 pub struct AccountStatus {
     pub account: String,
@@ -12,7 +18,7 @@ pub struct AccountStatus {
     pub totals: Option<Totals>,
 }
 
-pub(super) async fn status(req: &Request) -> Result<Vec<AccountStatus>> {
+pub(super) async fn status(req: &Request) -> Result<Overview> {
     let filter = req.account.as_deref();
     let mut reader = Reader::open(&req.config.state).await?;
     let totals = reader.totals(filter).await?;
@@ -37,7 +43,10 @@ pub(super) async fn status(req: &Request) -> Result<Vec<AccountStatus>> {
             totals: Some(t),
         }
     }));
-    Ok(result)
+    Ok(Overview {
+        accounts: result,
+        last_run: reader.last_run().await?,
+    })
 }
 
 pub(super) async fn list(req: &Request) -> Result<Vec<Invoice>> {

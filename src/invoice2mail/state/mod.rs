@@ -76,6 +76,37 @@ pub struct Invoice {
     pub last_error: Option<String>,
 }
 
+#[derive(sqlx::Type, Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
+#[sqlx(rename_all = "lowercase")]
+pub enum RunOutcome {
+    Running,
+    Success,
+    Problems,
+    Interrupted,
+    Failed,
+}
+
+#[derive(sqlx::FromRow, Debug)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "The full row includes fields that only the tests read"
+    )
+)]
+pub struct Run {
+    pub id: i64,
+    pub command: String,
+    pub account: Option<String>,
+    pub unattended: bool,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub outcome: RunOutcome,
+    /// A serialized `RunResult`.
+    pub details: String,
+}
+
 #[derive(sqlx::FromRow, Debug, PartialEq, Eq)]
 pub struct Totals {
     pub account: String,
@@ -101,7 +132,7 @@ async fn inspect(db: &mut SqliteConnection) -> Result<bool> {
     ensure!(
         tables
             .iter()
-            .all(|t| matches!(t.as_str(), "invoices" | "_sqlx_migrations")),
+            .all(|t| matches!(t.as_str(), "invoices" | "runs" | "_sqlx_migrations")),
         "Unrecognized state database. Choose a fresh invoice2mail state path."
     );
     let invoices = tables.iter().any(|t| t == "invoices");
@@ -139,7 +170,7 @@ impl Reader {
                 .eq(MIGRATIONS
                     .iter()
                     .map(|m| (m.version, m.checksum.as_ref(), true))),
-            "Incompatible invoice2mail schema. Check the application version."
+            "The database belongs to another version of invoice2mail. Run download or send once to update an older one."
         );
         Ok(Self { db })
     }
@@ -200,6 +231,14 @@ impl Reader {
     pub async fn list(&mut self, account: Option<&str>) -> Result<Vec<Invoice>> {
         Ok(sqlx::query_as("SELECT * FROM invoices WHERE (?1 IS NULL OR account=?1) ORDER BY account, issued_on, id")
             .bind(account).fetch_all(&mut self.db).await?)
+    }
+
+    pub async fn last_run(&mut self) -> Result<Option<Run>> {
+        Ok(
+            sqlx::query_as("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
+                .fetch_optional(&mut self.db)
+                .await?,
+        )
     }
 
     pub async fn outbox(&mut self, account: Option<&str>) -> Result<Vec<Invoice>> {
@@ -319,6 +358,9 @@ impl Writer {
         )
         .execute(&mut db)
         .await?;
+        sqlx::query("UPDATE runs SET outcome='interrupted' WHERE outcome='running'")
+            .execute(&mut db)
+            .await?;
         Ok(Self {
             reader: Reader { db },
             _lock: lock,
@@ -395,6 +437,37 @@ impl Writer {
             .bind(timestamp()).bind(recipient).bind(status).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(row.last_insert_rowid())
+    }
+
+    /// Records the start of a command before its first external action.
+    pub async fn start_run(
+        &mut self,
+        command: &str,
+        account: Option<&str>,
+        unattended: bool,
+    ) -> Result<i64> {
+        let row = sqlx::query(
+            "INSERT INTO runs (command,account,unattended,started_at,outcome)
+             VALUES (?,?,?,?,'running')",
+        )
+        .bind(command)
+        .bind(account)
+        .bind(unattended)
+        .bind(timestamp())
+        .execute(&mut self.reader.db)
+        .await?;
+        Ok(row.last_insert_rowid())
+    }
+
+    pub async fn finish_run(&mut self, id: i64, outcome: RunOutcome, details: &str) -> Result<()> {
+        sqlx::query("UPDATE runs SET finished_at=?, outcome=?, details=? WHERE id=?")
+            .bind(timestamp())
+            .bind(outcome)
+            .bind(details)
+            .bind(id)
+            .execute(&mut self.reader.db)
+            .await?;
+        Ok(())
     }
 
     pub async fn transition(&mut self, id: i64, event: Event<'_>) -> Result<()> {

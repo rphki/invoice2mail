@@ -8,4 +8,4 @@ updated: 2027-01-01
 
 # Status
 
-The rewrite is implemented up to [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md), which lists the evidence and the open verification. There is no release yet.
+The command line program is implemented. [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md) lists the evidence and the open verification. IM-0012 to IM-0014 prepare the code for a desktop app, which has no change spec yet. There is no release yet.

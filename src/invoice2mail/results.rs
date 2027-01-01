@@ -1,13 +1,14 @@
 use chrono::NaiveDate;
+use serde::Serialize;
 
 /// A failure to report for one account. Reasons are sanitized.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
     pub account: String,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct AccountResult {
     pub account: String,
     pub provider: &'static str,
@@ -19,7 +20,8 @@ pub struct AccountResult {
     pub errors: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DeliveryOutcome {
     Sent,
     /// Not submitted. The invoice stays queued.
@@ -30,7 +32,7 @@ pub enum DeliveryOutcome {
     WouldBlock(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DeliveryResult {
     pub account: String,
     pub id: i64,
@@ -57,16 +59,21 @@ pub enum Update {
     NotificationFailed(String),
 }
 
-#[derive(Debug, Default)]
+/// Serialized into the run history. Add nothing that must not be stored.
+#[derive(Debug, Default, Serialize)]
 pub struct RunResult {
     pub accounts: Vec<AccountResult>,
     pub problems: Vec<Problem>,
     pub deliveries: Vec<DeliveryResult>,
+    /// Why the failure notification was not sent.
+    pub notification_error: Option<String>,
     /// Deliveries in scope after the run.
     pub pending: i64,
     pub uncertain: i64,
+    #[serde(skip)]
     pub interrupted: bool,
     /// Nothing failed and no delivery in scope needs attention.
+    #[serde(skip)]
     pub success: bool,
 }
 
@@ -90,10 +97,8 @@ impl Reporter {
             Update::Problem(problem) => self.result.problems.push(problem),
             Update::Account(account) => self.result.accounts.push(account),
             Update::Delivery(delivery) => self.result.deliveries.push(delivery),
-            Update::EmptyHistory
-            | Update::WouldArchive { .. }
-            | Update::Recovered { .. }
-            | Update::NotificationFailed(_) => (),
+            Update::NotificationFailed(reason) => self.result.notification_error = Some(reason),
+            Update::EmptyHistory | Update::WouldArchive { .. } | Update::Recovered { .. } => (),
         }
     }
 }

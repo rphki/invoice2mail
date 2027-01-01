@@ -4,9 +4,14 @@ use super::*;
 use crate::invoice2mail::delivery::tests::{Fixture, Outbox};
 use crate::invoice2mail::download::tests::{Portal, invoice};
 use crate::invoice2mail::mail::Outcome;
-use crate::invoice2mail::state::Status;
+use crate::invoice2mail::state::{Run, Status};
 
 const NOTIFY: &str = "To: me@example.com\r\n";
+
+async fn last(f: &Fixture) -> Result<Run> {
+    let mut reader = Reader::open(&f.req.config.state).await?;
+    Ok(reader.last_run().await?.expect("a saved run"))
+}
 
 /// O2 accounts work. Vodafone asks for a verification that nobody can complete.
 async fn run(f: &Fixture, post: &mut Outbox, unattended: bool) -> Result<RunResult> {
@@ -161,6 +166,7 @@ async fn a_blocked_start_notifies_but_an_unreliable_state_does_not() -> Result<(
     let mut post = Outbox::default();
     assert!(run(&f, &mut post, true).await.is_err());
     assert_eq!(post.connects, 0);
+    assert_eq!(last(&f).await?.outcome, RunOutcome::Failed);
     Ok(())
 }
 
@@ -199,5 +205,53 @@ async fn updates_arrive_in_order_while_the_command_runs() -> Result<()> {
         receive.iter().collect::<Vec<_>>(),
         ["problem", "account", "delivery", "notification"]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_run_is_saved_with_its_problems() -> Result<()> {
+    let mut f = Fixture::new("run");
+    let mut post = Outbox::with([Outcome::Accepted, Outcome::Rejected(550)]);
+    let result = run(&f, &mut post, true).await?;
+    let saved = last(&f).await?;
+    assert_eq!(saved.command, "run");
+    assert!(saved.unattended && saved.account.is_none());
+    assert_eq!(saved.outcome, RunOutcome::Problems);
+    assert!(saved.finished_at.unwrap() >= saved.started_at);
+    assert_eq!(saved.details, serde_json::to_string(&result)?);
+    let details: serde_json::Value = serde_json::from_str(&saved.details)?;
+    assert_eq!(details["problems"][0]["account"], "vodafone-work");
+    assert_eq!(details["deliveries"][0]["outcome"], "sent");
+    assert_eq!(details["notification_error"], "Rejected (SMTP 550)");
+    for private in ["example.com", "example.org", "synthetic"] {
+        assert!(!saved.details.contains(private));
+    }
+
+    f.req.command = Command::Send;
+    f.req.account = Some("o2-work".into());
+    assert!(run(&f, &mut post, false).await?.success);
+    let saved = last(&f).await?;
+    assert_eq!(saved.command, "send");
+    assert_eq!(saved.account.as_deref(), Some("o2-work"));
+    assert_eq!(saved.outcome, RunOutcome::Success);
+
+    f.req.dry_run = true;
+    run(&f, &mut post, false).await?;
+    assert_eq!(last(&f).await?.id, saved.id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_next_writer_marks_an_abandoned_run() -> Result<()> {
+    let f = Fixture::new("run");
+    let config = &f.req.config;
+    let mut writer = Writer::open(&config.state, &config.archive).await?;
+    writer.start_run("run", None, true).await?;
+    drop(writer);
+    assert_eq!(last(&f).await?.outcome, RunOutcome::Running);
+    drop(Writer::open(&config.state, &config.archive).await?);
+    let saved = last(&f).await?;
+    assert_eq!(saved.outcome, RunOutcome::Interrupted);
+    assert!(saved.finished_at.is_none());
     Ok(())
 }

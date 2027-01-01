@@ -114,12 +114,14 @@ The TOML account supplies the username. A change of login selects separate crede
 
 ### SQLite state
 
-The [invoice2mail migration](migrations-invoice2mail/20270101000000_invoices.sql) is independent of Papermill migrations. The new store uses one `invoices` row per account, provider and external ID. A separate unique constraint protects the relative PDF path. Each row keeps the original invoice number as text, issue date, SHA-256 checksum, UTC archive time, recipient, delivery state, attempts, timestamps and a fixed diagnostic. SQLx tracks migration checksums separately.
+The [migrations](migrations-invoice2mail) are independent of Papermill's. The store uses one `invoices` row per account, provider and external ID. A separate unique constraint protects the relative PDF path. Each row keeps the original invoice number as text, issue date, SHA-256 checksum, UTC archive time, recipient, delivery state, attempts, timestamps and a fixed diagnostic. SQLx tracks migration checksums separately.
 
 - A reader opens an existing database read-only and verifies migration versions and checksums. A preview with no database warns and assumes empty history. Status totals, detailed lists and the pending and uncertain outbox query the database independently of configured accounts.
 - A writer holds an exclusive OS lock on a sibling file such as `state.db.lock` for its entire lifetime. The file stays in place after the OS releases the lock. New files use mode 0600 and new directories 0700 on Unix.
 - Before migration, the writer inspects existing databases read-only and rejects Papermill's `uploaded_invoices`. Without an invoice schema, an archive containing files other than the state file and its lock blocks initialization. Restore the matching database or use an empty archive.
 - New rows start as `disabled` or `pending`. Verified existing files without a row start as `uncertain` if mail is enabled. A disabled row has no recipient or delivery transition. The delivery transitions work as follows. A guarded update claims a pending invoice as `sending` and counts the attempt. Acceptance records `sent`, rejection restores `pending`, and an unknown outcome records `uncertain`. The next writer converts abandoned `sending` rows to `uncertain` before returning. Only explicit confirmation or retry resolves uncertainty. Resending preserves the previous submission timestamp until confirmation.
+- The table `runs` records each `run`, `download` and `send`. `workflow.rs` writes the entry before the first external action and completes it with the outcome and the `RunResult` as JSON. The next writer marks an abandoned entry as `interrupted`. Previews write nothing.
+- After an update with a new migration, readers reject the older database until a writing command has migrated it.
 - Insertions and guarded transitions commit before returning. No transaction spans a portal or SMTP operation.
 
 ### invoice2mail PDF archive

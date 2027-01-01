@@ -1,10 +1,10 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 
-use super::config::Config;
+use super::config::{Config, Mail};
 use super::download::{self, Download};
 use super::mail::{Mailer, Post};
 use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
-use super::state::{History, Reader, Writer};
+use super::state::{History, Reader, RunOutcome, Writer};
 use super::{Command, Request, delivery, notify};
 use crate::prompt::Prompt;
 use crate::shutdown;
@@ -65,13 +65,55 @@ pub(super) async fn run_with(
     if history.reader().is_none() {
         reporter.emit(Update::EmptyHistory);
     }
-    // From here on, an error means that the state is unreliable. It ends the
-    // command without another external action, including a notification.
-    if downloads {
-        download::run(req, &mut history, visit, &mut reporter).await?;
+    let run = match &mut history {
+        History::Preview(_) => None,
+        History::Write(writer) => {
+            let command = match req.command {
+                Command::Download => "download",
+                Command::Send => "send",
+                _ => "run",
+            };
+            let id = writer
+                .start_run(command, req.account.as_deref(), unattended)
+                .await?;
+            Some(id)
+        }
+    };
+    let finished = phases(req, &mut history, visit, post, alert, &mut reporter).await;
+    let result = reporter.result;
+    if let (Some(id), History::Write(writer)) = (run, &mut history) {
+        let outcome = match &finished {
+            Err(_) => RunOutcome::Failed,
+            Ok(()) if result.interrupted => RunOutcome::Interrupted,
+            Ok(()) if result.success => RunOutcome::Success,
+            Ok(()) => RunOutcome::Problems,
+        };
+        let details = serde_json::to_string(&result)?;
+        let saved = writer.finish_run(id, outcome, &details).await;
+        // The first error matters more than a history that could not be written.
+        if finished.is_ok() {
+            saved.context("Cannot save the result of this run")?;
+        }
+    }
+    finished.map(|()| result)
+}
+
+/// An error means that the state is unreliable. It ends the command without
+/// another external action, including a notification.
+async fn phases(
+    req: &Request,
+    history: &mut History,
+    visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
+    post: &mut impl Post,
+    alert: Option<&Mail>,
+    reporter: &mut Reporter,
+) -> Result<()> {
+    let sends = req.command != Command::Download;
+    if req.command != Command::Send {
+        download::run(req, history, visit, reporter).await?;
     }
     if sends && !shutdown::is_shutting_down() {
-        delivery::run(req, &mut history, post, &mut reporter).await?;
+        delivery::run(req, history, post, reporter).await?;
     }
     let result = &mut reporter.result;
     if let Some(reader) = history.reader() {
@@ -98,10 +140,10 @@ pub(super) async fn run_with(
             None => Vec::new(),
         };
         let text = notify::summary(&reporter.result.problems, &rows);
-        notify::send(mail, post, text, &mut reporter).await;
+        notify::send(mail, post, text, reporter).await;
     }
     post.close().await;
-    Ok(reporter.result)
+    Ok(())
 }
 
 #[cfg(test)]

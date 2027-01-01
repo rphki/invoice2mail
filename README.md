@@ -62,7 +62,7 @@ Sign-in to the mail server uses a username and password over verified TLS. Some 
 | `invoice2mail` or `run` | downloads new invoices, then sends everything that is queued |
 | `download` | downloads and queues, sends nothing |
 | `send` | sends the queue without contacting O2 or Vodafone |
-| `status`, `status --list` | totals per account, or every invoice |
+| `status`, `status --list` | totals per account and the latest run, or every invoice |
 | `outbox` | pending and uncertain deliveries with the last error |
 | `resolve ID --sent` or `--retry` | decides an uncertain delivery |
 | `resend ID` | sends a delivered invoice again, after confirmation or with `--yes` |
@@ -140,7 +140,7 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable
 Register-ScheduledTask -TaskName invoice2mail -Action $action -Trigger $trigger -Settings $settings
 ```
 
-If an unattended run fails, you get one email per run until the problem is solved. If mail itself is the problem, only the exit code and the log show it.
+`invoice2mail status` shows when the latest run started and how it ended. If an unattended run fails, you get one email per run until the problem is solved. If mail itself is the problem, only the exit code and the log show it.
 
 ## Backup
 

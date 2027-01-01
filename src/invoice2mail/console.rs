@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
+use chrono::Local;
 
 use super::mail::Outcome;
-use super::report::AccountStatus;
+use super::report::Overview;
 use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
 use super::state::{Invoice, Status};
 use super::{Command, Request, delivery, mail, report, workflow};
@@ -117,7 +118,8 @@ fn totals(req: &Request, result: &RunResult) {
     );
 }
 
-fn status(accounts: &[AccountStatus]) -> bool {
+fn status(overview: &Overview) -> bool {
+    let accounts = &overview.accounts;
     let mut outstanding = false;
     for row in accounts {
         let since = row
@@ -138,6 +140,21 @@ fn status(accounts: &[AccountStatus]) -> bool {
         }
     }
     println!("Total: {} accounts", accounts.len());
+    if let Some(run) = &overview.last_run {
+        let mode = if run.unattended {
+            "unattended"
+        } else {
+            "interactive"
+        };
+        println!(
+            "Last run: {}, {}, {mode}, {}",
+            run.started_at
+                .with_timezone(&Local)
+                .format("%Y-%m-%d %H:%M"),
+            run.command,
+            run.outcome
+        );
+    }
     !outstanding
 }
 
