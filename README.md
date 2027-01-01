@@ -120,15 +120,9 @@ For username+password portals, plug `UsernamePasswordSourceWizard` into the sour
 `SourceKind::wizard()` arm. For anything weirder (OAuth, MFA, JavaScript challenges), write a
 `SourceWizard` impl.
 
-A companion `papermill-trace` binary captures real Chromium network traffic to make portal
-reverse-engineering tractable:
-
-```sh
-cargo build --features trace
-./target/debug/papermill-trace login-flow --url https://portal.example/login
-```
-
-It's behind the `trace` feature so the main binary doesn't pull in `chromiumoxide`.
+For portal changes, check [upstream Papermill](https://github.com/DASPRiD/papermill) first.
+The [architecture notes](ARCHITECTURE.md#why-we-retired-the-trace-tool) explain why this fork
+removed the optional Chromium recorder and where its source history lives.
 
 ## Development
 

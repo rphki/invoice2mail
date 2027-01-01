@@ -1,11 +1,8 @@
 # Configuration for cargo-deny: https://embarkstudios.github.io/cargo-deny/
 # Run locally with `cargo deny check`; CI runs the same check.
 
-# Only what the released program contains. The developer tool `papermill-trace` (feature
-# `trace`) is left out: its dependency chromiumoxide uses a version of `zip` with known
-# vulnerabilities and has no update yet. Check it with `cargo deny --all-features check`.
 [graph]
-all-features = false
+all-features = true
 
 # Known vulnerabilities and unmaintained or yanked crates (RustSec database).
 [advisories]
