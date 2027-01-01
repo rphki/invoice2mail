@@ -75,6 +75,7 @@ encryption = "starttls"
 username = "sender@example.com"
 from = "sender@example.com"
 to = "receipts@example.org"
+notify = "me@example.com"
 
 [[accounts]]
 name = "vodafone-work"
@@ -104,14 +105,14 @@ Top-level keys such as `since` and `state` must appear before the first table he
 - Accept an optional top-level `state` key with the path of the SQLite database, for example `state = "~/Invoices-state/state.db"`. Apply the same path rules as for `archive.directory`.
 - Require at least one account. Each `name` is a unique, stable identifier containing lowercase ASCII letters, digits, and interior hyphens. Keep it when changing a login for the same account. Use a new ID for a different customer. Renaming an account can cause duplicate downloads and emails.
 - Require `provider` (`o2` or `vodafone`), `username`, and an explicit boolean `send_mail` per account. Require the SMTP username in `mail` when configured.
-- Require the complete `mail` block if any account enables delivery or the user runs `test-mail`. Accept one sender and one recipient. Require a successful TLS upgrade for `starttls` (typically port 587) or TLS from connection start for `tls` (typically port 465). Verify server certificates and never fall back to plaintext.
+- Require the complete `mail` block if any account enables delivery or the user runs `test-mail`. Accept one sender and one recipient. The optional `notify` address receives failure notifications and defaults to `from`. Require a successful TLS upgrade for `starttls` (typically port 587) or TLS from connection start for `tls` (typically port 465). Verify server certificates and never fall back to plaintext.
 - Reject unknown fields, duplicate keys, duplicate account IDs, invalid addresses, and missing or invalid effective dates before contacting a provider.
 
 ### Credentials and first use
 
 The OS keyring is the only persistent secret store. The configuration file contains usernames and connection settings. There is no password field, environment variable fallback, separate secrets file, setup wizard, or credentials subcommand. Never put passwords, SMS codes, or device credentials in SQLite, logs, or diagnostic files.
 
-1. Open the keyring only when an operation needs a secret. `status` and `outbox` work without it. `download` needs only portal credentials. `send` needs only SMTP credentials and only when a message is ready to send.
+1. Open the keyring only when an operation needs a secret. `status` and `outbox` work without it. `download` needs only portal credentials. `send` needs only SMTP credentials and only when an invoice or a failure notification is ready to send.
 2. Use the `invoice2mail` service namespace. Scope portal credentials to provider, stable account name, and login. Scope SMTP credentials to host, port, and username. Keep the O2 device credential separate from the password and isolated per account and login.
 3. On a missing entry, prompt once in an interactive terminal with input hidden. Save a new password only after successful authentication to the relevant service. A locked or unavailable keyring is an access error, not a missing entry. In an interactive terminal, the operating system may ask the user to unlock it. Without a terminal, give up on keyring access after 30 seconds, report the problem, and explain how to unlock it. Enforce this limit in invoice2mail because the Linux keyring library otherwise waits for its unlock dialog for up to a year by default.
 4. On explicit password rejection, offer one interactive replacement attempt. Keep the previous entry until its replacement succeeds. Session expiry, SMS challenges, network failures, and general authorization errors must never delete saved passwords. Submit a password at most once per login attempt. If the portal asks for it again, treat that as a rejection.
@@ -242,6 +243,15 @@ SMTP sign-in uses a username and password. Providers that require OAuth are outs
 
 Before scheduling runs, verify the recipient's sender allowlist, attachment rules, and message size limit. For example, [Lexware Office](https://help.lexware.de/de-form/articles/617947-belege-per-e-mail-an-lexware-office-senden-anleitung-fur-belegsender) currently requires an approved sender, rejects password-protected documents, and limits total email size to 20 MB. Check one real invoice at the destination. A test message without an attachment cannot verify document processing.
 
+### Failure notifications
+
+A failed scheduled run is easy to miss on a desktop computer. If `run` or `send` ends with exit code `1` without an interactive terminal and a `mail` block exists, send one summary email to `notify`. Never send it to `to`, which may be an automated document inbox.
+
+- Use a distinct subject, such as "invoice2mail: action needed". List each affected account or delivery, a sanitized error, and the command that resolves it. Attach no invoices and include no secrets or portal responses.
+- Send the message directly after both phases. Do not record it in the outbox or retry it. A persistent problem produces one message per scheduled run until it is resolved.
+- If the notification cannot be sent, for example because the keyring is locked or SMTP itself is failing, log that and keep exit code `1`. These failures remain visible only in the diagnostics.
+- `download` never contacts SMTP, and a dry run never sends mail, so neither sends notifications. Interactive runs show errors in the terminal instead.
+
 ## 7. Migration and operation
 
 - Use a fresh database in a separate location when switching from Papermill. If the legacy `uploaded_invoices` table exists, stop with a migration notice. A previous sink delivery does not establish email submission. Leave Papermill's configuration and database untouched.
@@ -273,4 +283,6 @@ Before scheduling runs, verify the recipient's sender allowlist, attachment rule
 | Locked keyring | Local status and outbox queries work. Without a terminal, secret-dependent operations report the problem within 30 seconds |
 | Scheduled run requiring SMS | Report the account without requesting an SMS or waiting for input, and continue independent work |
 | Session rejected during a run | Sign in again once and keep the saved password |
+| Scheduled run fails for one account | Process the other accounts, then send one summary to `notify` and none to `to` |
+| Failure notification cannot be sent | Log the problem and keep exit code `1` |
 | Missing SMTP password without a terminal | Keep the invoice queued for a later interactive send |
