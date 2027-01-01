@@ -26,7 +26,7 @@ fn request(args: &[&str]) -> Result<Request, clap::Error> {
 
 #[test]
 fn documented_example_and_default_command() {
-    let spec = include_str!("../../SPEC.md");
+    let spec = include_str!("../../SPEC.md").replace("\r\n", "\n");
     assert_eq!(
         spec.split_once("```toml\n")
             .unwrap()
@@ -34,7 +34,7 @@ fn documented_example_and_default_command() {
             .split_once("```")
             .unwrap()
             .0,
-        EXAMPLE
+        EXAMPLE.replace("\r\n", "\n")
     );
     let req = request(&[]).unwrap();
     assert_eq!(req.command, Command::Run);

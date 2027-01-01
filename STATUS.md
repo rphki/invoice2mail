@@ -1,7 +1,7 @@
 ---
 status: active
 note: The application switch comes after the provider, configuration, state and archive work
-next_step: Review the existing Linux keyring audit findings before merging PDF archiving
+next_step: Review PDF archiving before switching the application to invoice2mail
 waiting_for: raphael
 updated: 2027-01-01
 ---

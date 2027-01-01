@@ -53,7 +53,6 @@ The active Papermill CLI processes accounts sequentially in one process. It has 
 | `src/sources/` | `Source` trait, `sources!` registration macro, provider clients, source wizard |
 | `src/sinks/` | `Sink` trait, `sinks!` registration macro, destinations, sink wizards |
 | `src/setup/` | Interactive menus for sources, sinks, and bindings |
-| `src/bin/papermill-trace.rs` | Developer tool behind the `trace` feature that records Chromium network traffic |
 
 ## Core interfaces
 
@@ -118,9 +117,9 @@ First check [upstream Papermill](https://github.com/DASPRiD/papermill) for a fix
 | Which response fields does the client expect? | [schemas.rs](src/sources/vodafone/schemas.rs) | [schemas.rs](src/sources/o2/schemas.rs) |
 | How are portal records mapped to invoices? | [mod.rs](src/sources/vodafone/mod.rs) | [mod.rs](src/sources/o2/mod.rs) |
 
-### Why we plan to retire the trace tool
+### Why we retired the trace tool
 
-The inherited [Cargo manifest](Cargo.toml) still includes the recorder behind the optional `trace` feature. Its `chromiumoxide` dependency pulls in a version of `zip` with known vulnerabilities. The default [dependency audit](deny.toml) excludes that feature. [IM-0007](change-specs/IM-0007-invoice-download.md) proposes removing the recorder, its exclusive dependencies and the audit exception so the audit can cover all remaining features.
+[FIX-0002](change-specs/FIX-0002-retire-trace-tool.md) removed the optional `papermill-trace` binary and its Cargo feature ahead of the application switch. The recorder pulled in `zip` 8.6.0 through `chromiumoxide` and `chromiumoxide_fetcher`. The GitHub audit reported eight vulnerabilities in that version. Normal downloads use neither the recorder nor its dependencies. The [local audit](deny.toml) now covers all features, matching GitHub.
 
 If upstream becomes unavailable, this fork's Git history preserves the [original recorder](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/src/bin/papermill-trace.rs) and [matching Cargo manifest](https://github.com/rphki/invoice2mail/blob/a6ef8f04df88a0ab6b74adc659991aa3390baf8d/Cargo.toml). Before reusing that code, review compatibility, dependency security and the risk of recording sensitive data. Do not restore the audit exception.
 
@@ -153,7 +152,13 @@ The O2 chain allows at most 12 steps and submits the password once. The cookie s
 | State | `state.db` in the corresponding data directory, in WAL mode |
 | Secrets | OS keyring, services `invoice2mail` and legacy `papermill` |
 
-The keyring opens on first access. Only a missing entry allows a prompt. In a background run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On Linux the backend is Secret Service over D-Bus.
+The keyring opens on first access. Only a missing entry allows a prompt. In a background run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On first use, `src/keystore.rs` registers the platform store directly with `keyring-core`. [FIX-0001](change-specs/FIX-0001-platform-credential-stores.md) preserves the empty configuration previously passed by the `keyring` wrapper.
+
+| Platform | Native store | Dependency |
+|---|---|---|
+| Linux | Secret Service over synchronous D-Bus | `dbus-secret-service-keyring-store` with `crypto-rust` and `vendored` |
+| macOS | User Keychain | `apple-native-keyring-store` with `keychain` |
+| Windows | Credential Manager | `windows-native-keyring-store` |
 
 New entries use the `invoice2mail` service. Keys consist of a purpose and a SHA-256 digest of length-prefixed UTF-8 fields. Portal passwords and O2 device credentials have separate purposes and include provider, instance and login. The reserved SMTP key uses host, port and username.
 
