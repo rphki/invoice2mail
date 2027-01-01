@@ -8,11 +8,10 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::credentials::UsernamePasswordCredentials;
-use crate::sources::{SourceError, SourceKind};
+use crate::sources::{SourceError, check_session, request_error};
 
 use super::schemas::TokenResponse;
 
-const KIND: SourceKind = SourceKind::Vodafone;
 const CLIENT_ID: &str = "b0595a44-0726-11ec-9011-9457a55a403c";
 const REDIRECT_URI: &str = "https://www.vodafone.de/meinvodafone/services/";
 const SCOPE: &str = "openid profile webseal user-groups user-accounts validate-token update-email-username account user-data user-subscriptions";
@@ -58,26 +57,19 @@ async fn start_session(
         .json(&body)
         .send()
         .await
-        .context("Failed to post vodafone session/start")?;
+        .map_err(request_error("Failed to post vodafone session/start"))?;
 
-    let status = response.status();
+    session_start_status(response.status())
+}
 
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return Err(SourceError::InvalidCredentials {
-            source_name: KIND.name().to_string(),
-            message: format!("session/start rejected credentials ({status})"),
-        });
+fn session_start_status(status: StatusCode) -> Result<(), SourceError> {
+    // Only the password submission can signal password rejection.
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(SourceError::InvalidPassword);
     }
-
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(anyhow!(
-            "vodafone session/start failed ({status}): {}",
-            &body[..body.floor_char_boundary(500)]
-        )
-        .into());
+        return Err(anyhow!("vodafone session/start failed ({status})").into());
     }
-
     Ok(())
 }
 
@@ -98,12 +90,13 @@ async fn request_authorization_code(
         ])
         .send()
         .await
-        .context("Failed to call vodafone authorize endpoint")?;
+        .map_err(request_error("Failed to call vodafone authorize endpoint"))?;
 
     let status = response.status();
 
     if !status.is_redirection() {
-        return Err(anyhow!("vodafone authorize did not redirect: {status}").into());
+        check_session(status, "vodafone authorize")?;
+        return Err(anyhow!("vodafone authorize did not redirect").into());
     }
 
     let location = response
@@ -119,13 +112,12 @@ async fn request_authorization_code(
         let error = error.into_owned();
 
         if error == "login_required" || error == "access_denied" {
-            return Err(SourceError::InvalidCredentials {
-                source_name: KIND.name().to_string(),
-                message: format!("authorize returned: {error}"),
-            });
+            return Err(SourceError::InvalidSession);
         }
-
-        return Err(anyhow!("vodafone authorize returned error: {error}").into());
+        if error == "interaction_required" {
+            return Err(SourceError::VerificationRequired);
+        }
+        return Err(anyhow!("vodafone authorization failed").into());
     }
 
     let code = redirected
@@ -153,23 +145,13 @@ async fn exchange_code(
         ])
         .send()
         .await
-        .context("Failed to post vodafone token exchange")?;
+        .map_err(request_error("Failed to post vodafone token exchange"))?;
 
-    let status = response.status();
-
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(anyhow!(
-            "vodafone token exchange failed ({status}): {}",
-            &body[..body.floor_char_boundary(500)]
-        )
-        .into());
-    }
-
+    check_session(response.status(), "vodafone token exchange")?;
     let parsed: TokenResponse = response
         .json()
         .await
-        .context("Failed to decode token response")?;
+        .map_err(request_error("Failed to decode vodafone token response"))?;
     Ok(SecretString::from(parsed.access_token))
 }
 
@@ -182,4 +164,27 @@ pub async fn authenticate(
     let code = request_authorization_code(client, &pkce.challenge).await?;
     let access_token = exchange_code(client, &code, &pkce.verifier).await?;
     Ok(access_token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_rejections_by_login_phase() {
+        assert!(matches!(
+            session_start_status(StatusCode::UNAUTHORIZED),
+            Err(SourceError::InvalidPassword)
+        ));
+        assert!(matches!(
+            session_start_status(StatusCode::FORBIDDEN),
+            Err(SourceError::Other(_))
+        ));
+        for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
+            assert!(matches!(
+                check_session(status, "test"),
+                Err(SourceError::InvalidSession)
+            ));
+        }
+    }
 }

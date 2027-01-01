@@ -4,7 +4,7 @@ The only instruction file for all coding agents (Claude Code, Codex, Cursor and 
 
 invoice2mail: a command line program for Linux, macOS and Windows that downloads invoices from O2 and Vodafone, archives the PDFs locally and emails them. It is a fork of [Papermill](https://github.com/DASPRiD/papermill).
 
-**The rewrite has not started.** The code is still Papermill 0.2.0, and the package and program are still named `papermill`. Until the rewrite is finished, `SPEC.md` describes the target and `ARCHITECTURE.md` the code as it is.
+**The rewrite is in progress.** The package and program are still named `papermill`. Until the rewrite is finished, `SPEC.md` describes the target and `ARCHITECTURE.md` the code as it is.
 
 | File | What it contains | Read it when |
 |---|---|---|

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -47,3 +47,9 @@ Remove raw response dumps, header logging, and body previews containing customer
 ## Doc updates
 
 Update `ARCHITECTURE.md` for provider boundaries and `CHANGELOG.md` for visible diagnostics.
+
+## Implementation notes
+
+- Compare the full download reference within each account. Different contracts with the same invoice number are treated as a conflict until the portals provide evidence that the references are interchangeable.
+- O2 still selects the first usable document. The meaning of its document types and the behaviour of shared invoices across contracts remain unverified. Vodafone checks all invoice-category references.
+- Synthetic tests cover both adapters. Live logins, SMS delivery and keyring integration remain unverified. IM-0003 owns replacement and retry policy, account-specific device storage and handling refreshed cookies with a changed domain or path.

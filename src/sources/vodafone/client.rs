@@ -1,16 +1,14 @@
 use std::collections::BTreeSet;
 
-use anyhow::{Context, anyhow};
-use reqwest::StatusCode;
+use anyhow::anyhow;
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::sources::{SourceError, SourceKind};
+use crate::sources::{SourceError, check_session, request_error};
 
 use super::schemas::{
     InvoiceDocumentResponse, InvoiceListEntry, InvoiceListResponse, UserInfoEntry,
 };
 
-const KIND: SourceKind = SourceKind::Vodafone;
 const API_BASE: &str = "https://api.vodafone.de/meinvodafone/v2";
 const API_KEY: &str = "aEIoMCae0A933wBL0bLlS6SwSBfkKwM5";
 const CLIENT_NAME: &str = "MyVFWeb";
@@ -35,26 +33,9 @@ async fn call_api(
         .header("accept", "application/json")
         .send()
         .await
-        .context("Failed to call vodafone API")?;
+        .map_err(request_error("Failed to call vodafone API"))?;
 
-    let status = response.status();
-
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return Err(SourceError::InvalidCredentials {
-            source_name: KIND.name().to_string(),
-            message: format!("API rejected token ({status})"),
-        });
-    }
-
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(anyhow!(
-            "vodafone API {status} at {url}: {}",
-            &body[..body.floor_char_boundary(500)]
-        )
-        .into());
-    }
-
+    check_session(response.status(), "vodafone API")?;
     Ok(response)
 }
 
@@ -64,7 +45,10 @@ pub async fn fetch_customer_urns(
 ) -> Result<Vec<String>, SourceError> {
     let url = format!("{API_BASE}/tmf-api/openid/v4/userinfo");
     let response = call_api(client, &url, access_token).await?;
-    let entries: Vec<UserInfoEntry> = response.json().await.context("Failed to decode userinfo")?;
+    let entries: Vec<UserInfoEntry> = response
+        .json()
+        .await
+        .map_err(request_error("Failed to decode vodafone userinfo"))?;
 
     let mut urns: BTreeSet<String> = BTreeSet::new();
 
@@ -95,7 +79,7 @@ pub async fn fetch_invoice_list(
     let parsed: InvoiceListResponse = response
         .json()
         .await
-        .context("Failed to decode invoice list")?;
+        .map_err(request_error("Failed to decode vodafone invoice list"))?;
     Ok(parsed.invoices)
 }
 
@@ -107,8 +91,8 @@ pub async fn fetch_invoice_document(
 ) -> Result<InvoiceDocumentResponse, SourceError> {
     let url = format!("{API_BASE}/customer/{customer_urn}/invoiceDocument/{document_id}");
     let response = call_api(client, &url, access_token).await?;
-    Ok(response
+    response
         .json()
         .await
-        .context("Failed to decode invoice document")?)
+        .map_err(request_error("Failed to decode vodafone invoice document"))
 }

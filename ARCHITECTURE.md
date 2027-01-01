@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the code **as it exists in this repository today**. That is the inherited [Papermill v0.2.0](https://github.com/DASPRiD/papermill/tree/v0.2.0) source, still named `papermill` in `Cargo.toml`, with no functional changes.
+This document describes the code **as it exists in this repository today**. The rewrite builds on [Papermill v0.2.0](https://github.com/DASPRiD/papermill/tree/v0.2.0). The package and commands still use the name `papermill`.
 
 | Document | Question it answers |
 |---|---|
@@ -23,7 +23,9 @@ flowchart LR
     TR --> SRC[Source trait<br/>vodafone, o2]
     TR --> SNK[Sink trait<br/>filesystem, paperless]
     TR --> DB[(state.rs<br/>state.db)]
-    SRC --> CRED[credentials.rs / keystore.rs<br/>OS keyring]
+    SETUP --> CRED
+    CLI --> CRED[credentials.rs / keystore.rs<br/>OS keyring]
+    CRED --> SRC
     SNK --> CRED
     SRC --> PORTAL((Provider portals))
     SNK --> OUT((Directory or Paperless-ngx))
@@ -41,7 +43,7 @@ Everything runs sequentially in one process. There is no daemon, scheduler, proc
 | `src/mark.rs` | Record listed invoices as delivered without downloading them |
 | `src/state.rs`, `migrations/` | SQLite access through SQLx and embedded migrations |
 | `src/config.rs` | TOML model, instance name validation, load and save, platform paths |
-| `src/credentials.rs` | Read a username and password from the keyring, or prompt for and store them |
+| `src/credentials.rs` | Resolve credentials, open providers and save updated O2 device credentials |
 | `src/keystore.rs` | Thin wrapper around the OS keyring |
 | `src/http.rs` | Shared `reqwest` settings: 10 s connect timeout, 60 s total timeout, browser user agent |
 | `src/shutdown.rs`, `src/tty.rs` | Ctrl-C flag and the check for an interactive terminal |
@@ -54,12 +56,12 @@ Everything runs sequentially in one process. There is no daemon, scheduler, proc
 
 `Source` (`src/sources/mod.rs`) has two asynchronous operations:
 
-- `list_invoices(since)` returns `Invoice { external_id, invoice_number, issued_on }`.
-- `download_invoice(invoice)` returns `InvoiceContent { bytes, filename, content_type }`. It requires an earlier `list_invoices` call on the same object, which fills an in-memory map from invoice number to portal document.
+- `list_invoices(since)` returns a `Listing` with valid invoices and individual document issues. Transfer and mark report the issues and process the remaining invoices.
+- `download_invoice(invoice)` returns `InvoiceContent { bytes, filename, content_type }`. It uses the document lookup from the latest successful listing on that instance. Starting another listing clears the lookup.
 
-Constructing a source through `SourceKind::build(instance_name)` also resolves credentials and signs in. Providers therefore depend directly on `credentials.rs`, and O2 also on `keystore.rs`.
+The CLI and setup wizard call `credentials::open_source`. It resolves credentials and passes them, the optional O2 device credential and permission to interact to `SourceKind::build`. The provider signs in and discovers contracts. The caller saves any updated device credential. Neither portal client accesses the keyring.
 
-`SourceError` has two variants: `InvalidCredentials` and `Other`. The first also covers rejected sessions and API tokens, so callers cannot tell those apart from a wrong password.
+`SourceError` distinguishes password rejection, session rejection, required verification and other failures. A 401 on password submission or a repeated O2 password prompt signals password rejection. A 401 or 403 from an authenticated API signals session rejection.
 
 `Sink` (`src/sinks/mod.rs`) has one operation. `deliver(context)` returns a receipt with an optional reference.
 
@@ -82,7 +84,7 @@ With `--all` or `--kind`, a failing source does not stop the others. The process
 5. `state.last_issued_date` returns the newest issue date recorded for the source across all sinks. The listing is limited to invoices on or after that date.
 6. For each invoice, in the order the portal returned it, the loop looks up which sinks have no record. If there are any, it downloads the PDF once, delivers it to each, and inserts one row after each delivery.
 7. The first listing, download, delivery, or database error ends the transfer for that source.
-8. On `InvalidCredentials`, `cli` deletes the keyring entry and runs steps 4 to 7 once more, which prompts for new credentials.
+8. Only on `InvalidPassword`, `cli` deletes the keyring entry and runs steps 4 to 7 once more, which prompts for new credentials.
 
 Ctrl-C sets a flag that is checked between invoices. The current invoice finishes first, and an interrupted run exits with 0 if nothing failed.
 
@@ -119,13 +121,13 @@ If upstream becomes unavailable, this fork's Git history preserves the [original
 | Session | Bearer token held in memory | Cookies held in memory |
 | Persisted after sign-in | Nothing | Device credential under one keyring entry shared by all O2 instances |
 | Contracts covered | Every billing account in the user info response | Active subscriptions of type `MOBILE` |
-| Document chosen | First document with category `invoice` | First document, whatever its type |
+| Document chosen | All distinct references with category `invoice` and a document ID must agree | First document with a nonempty bill number and type |
 | Invoice identity | Invoice number | Bill number |
 | PDF transport | Base64 inside JSON | Raw bytes |
 
-Both clients filter by date locally after fetching the full list. Entries without a matching document are skipped without a message. Neither client checks that the downloaded bytes are a PDF.
+Both clients filter by issue date before reporting missing documents. `src/sources/listing.rs` collects candidates across all contracts of one source instance. For a given invoice number, Vodafone compares the billing account URN and document ID. O2 compares the subscription ID and document type. Identical references collapse into one invoice. A conflict excludes that number from both the listing and the download lookup, even if it recurs. Neither client checks PDF integrity.
 
-The O2 chain requests the SMS before the code checks for an interactive terminal. It is limited to 12 steps. On decoding errors, the O2 client writes the raw response to a fixed file name in the system's temporary directory.
+The O2 chain allows at most 12 steps. Without interactive permission it stops before requesting an SMS or prompting for a code. Provider diagnostics omit raw HTTP bodies, headers, request URLs and unrecognized stage names. Decoding errors do not write response files.
 
 ## Destinations
 
@@ -164,4 +166,4 @@ Checks run locally with `scripts/checks.sh` and the Git hooks in `.githooks/`. G
 
 See [WORKFLOW.md](WORKFLOW.md) for the procedure.
 
-The 23 unit tests cover configuration parsing, file name handling, source registration, wizard action IDs, and the O2 proof of work. The transfer loop, database, credential handling, sign-in flows, and response parsing have no tests.
+Unit tests cover configuration parsing, file name handling, source registration, wizard action IDs, and the O2 proof of work. Synthetic provider tests cover listing, error classification, O2 interaction and response diagnostics. They do not verify live portal behaviour or OS keyring integration.
