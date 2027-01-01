@@ -193,11 +193,11 @@ async fn post_authenticate(
     if !status.is_success() {
         return Err(anyhow!("o2 authentication failed ({status})").into());
     }
-    let bytes = response
-        .bytes()
+    let body = response
+        .text()
         .await
         .map_err(request_error("Failed to read o2 authentication response"))?;
-    super::decode(&bytes, "Failed to decode o2 authentication response")
+    super::decode(&body, "o2 authentication response")
 }
 
 const MAX_AUTH_CHAIN_STEPS: usize = 12;
