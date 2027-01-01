@@ -3,9 +3,15 @@ use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
+#[cfg(target_os = "macos")]
+use apple_native_keyring_store::keychain::Store as PlatformStore;
+#[cfg(target_os = "linux")]
+use dbus_secret_service_keyring_store::Store as PlatformStore;
 use keyring_core::{Entry, Error as KeyringError};
 use secrecy::{ExposeSecret, SecretString};
 use sha2::{Digest, Sha256};
+#[cfg(target_os = "windows")]
+use windows_native_keyring_store::Store as PlatformStore;
 
 const LIMIT: Duration = Duration::from_secs(30);
 const UNLOCK: &str =
@@ -79,7 +85,11 @@ impl Key {
         let key = self.clone();
         let operation = move || {
             static READY: OnceLock<bool> = OnceLock::new();
-            if !READY.get_or_init(|| keyring::use_native_store(true).is_ok()) {
+            if !READY.get_or_init(|| {
+                PlatformStore::new_with_configuration(&Default::default())
+                    .map(|store| keyring_core::set_default_store(store))
+                    .is_ok()
+            }) {
                 bail!("{UNLOCK}");
             }
             let entry = Entry::new(key.service, &key.account).map_err(|_| anyhow!(UNLOCK))?;

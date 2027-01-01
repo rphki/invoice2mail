@@ -152,7 +152,13 @@ The O2 chain allows at most 12 steps and submits the password once. The cookie s
 | State | `state.db` in the corresponding data directory, in WAL mode |
 | Secrets | OS keyring, services `invoice2mail` and legacy `papermill` |
 
-The keyring opens on first access. Only a missing entry allows a prompt. In a background run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On Linux the backend is Secret Service over D-Bus.
+The keyring opens on first access. Only a missing entry allows a prompt. In a background run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On first use, `src/keystore.rs` registers the platform store directly with `keyring-core`. [FIX-0001](change-specs/FIX-0001-platform-credential-stores.md) preserves the empty configuration previously passed by the `keyring` wrapper.
+
+| Platform | Native store | Dependency |
+|---|---|---|
+| Linux | Secret Service over synchronous D-Bus | `dbus-secret-service-keyring-store` with `crypto-rust` and `vendored` |
+| macOS | User Keychain | `apple-native-keyring-store` with `keychain` |
+| Windows | Credential Manager | `windows-native-keyring-store` |
 
 New entries use the `invoice2mail` service. Keys consist of a purpose and a SHA-256 digest of length-prefixed UTF-8 fields. Portal passwords and O2 device credentials have separate purposes and include provider, instance and login. The reserved SMTP key uses host, port and username.
 
