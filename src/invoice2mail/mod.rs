@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, error::ErrorKind};
 
+mod archive;
 mod config;
 mod state;
 #[cfg(test)]
