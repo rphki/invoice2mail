@@ -1,6 +1,8 @@
-# Papermill
+# invoice2mail
 
-[![CI](https://github.com/DASPRiD/papermill/actions/workflows/ci.yml/badge.svg)](https://github.com/DASPRiD/papermill/actions/workflows/ci.yml)
+> **In development.** invoice2mail is a fork of [Papermill](https://github.com/DASPRiD/papermill). It will download invoices from O2 and Vodafone, archive the PDFs locally and email them to an address you choose. None of that is implemented yet: see [SPEC.md](SPEC.md) for the plan and [AGENTS.md](AGENTS.md) for how to work on it. **Everything below describes the inherited Papermill 0.2.0.**
+
+# Papermill
 
 A CLI that pulls invoices from web portals and files them into Paperless-ngx, a local directory,
 or both. Built to grow: each portal is a `Source` implementation behind a small trait, registered

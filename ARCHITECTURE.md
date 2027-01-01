@@ -131,8 +131,12 @@ A row means that one invoice reached one sink. Failed attempts, checksums, and i
 
 ## Build, test, and release
 
-- `ci.yml` runs formatting, Clippy, and tests on Ubuntu.
-- `cd.yml` builds release binaries for Linux x86-64 and ARM64 (musl), macOS ARM64, and Windows x86-64 when a GitHub release is published.
-- `release-plz.yml` manages versions and releases. It needs the `APP_CLIENT_ID` and `APP_PRIVATE_KEY` secrets.
+Checks run locally with `scripts/checks.sh` and the Git hooks in `.githooks/`. GitHub Actions run only for Dependabot pull requests, weekly, on request and for a release:
+
+- `ci.yml` runs formatting, Clippy, tests, and `cargo deny`.
+- `codeql.yml` scans the code and the workflows.
+- `release.yml` starts when a new version in `Cargo.toml` reaches `main`. It builds binaries for Linux x86-64 and ARM64 (musl), macOS ARM64, and Windows x86-64 and creates a draft release.
+
+See [WORKFLOW.md](WORKFLOW.md) for the procedure.
 
 The 23 unit tests cover configuration parsing, file name handling, source registration, wizard action IDs, and the O2 proof of work. The transfer loop, database, credential handling, sign-in flows, and response parsing have no tests.
