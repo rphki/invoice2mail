@@ -23,11 +23,6 @@ async fn main() -> ExitCode {
         )
         .init();
 
-    if let Err(error) = keyring::use_native_store(true) {
-        eprintln!("Failed to initialize keyring: {error}");
-        return ExitCode::from(1);
-    }
-
     shutdown::install_handler();
 
     match cli::run().await {

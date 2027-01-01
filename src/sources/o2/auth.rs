@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use reqwest::header::HeaderValue;
+use std::sync::Mutex;
 
 use anyhow::{Context, anyhow};
 use inquire::{Password, PasswordDisplayMode};
@@ -117,7 +118,7 @@ fn fill_sms(callbacks: &mut [Callback]) -> anyhow::Result<()> {
         .context("Failed to find NameCallback in SMS stage")?;
 
     let code = Password::new("[o2] SMS code:")
-        .with_display_mode(PasswordDisplayMode::Masked)
+        .with_display_mode(PasswordDisplayMode::Hidden)
         .without_confirmation()
         .prompt()
         .context("Failed to read SMS code")?;
@@ -225,7 +226,7 @@ async fn walk_auth_chain(
 
 async fn establish_portal_session(
     client: &reqwest::Client,
-    jar: &Arc<Jar>,
+    jar: &Jar,
     token_id: &str,
 ) -> Result<(), SourceError> {
     let login_url =
@@ -250,7 +251,7 @@ async fn establish_portal_session(
     check_session(response.status(), "o2 portal authentication")
 }
 
-fn load_device_jwt(jar: &Arc<Jar>, stored: Option<&SecretString>) -> anyhow::Result<()> {
+fn load_device_jwt(jar: &Jar, stored: Option<&SecretString>) -> anyhow::Result<()> {
     let Some(stored) = stored else {
         return Ok(());
     };
@@ -267,41 +268,46 @@ fn load_device_jwt(jar: &Arc<Jar>, stored: Option<&SecretString>) -> anyhow::Res
     Ok(())
 }
 
-fn device_jwt(jar: &Arc<Jar>) -> anyhow::Result<Option<SecretString>> {
-    let login_url =
-        Url::parse(&format!("https://{LOGIN_HOST}/")).context("Failed to parse o2 login URL")?;
-
-    let Some(header) = jar.cookies(&login_url) else {
-        return Ok(None);
-    };
-
-    let cookie_str = header
-        .to_str()
-        .context("Failed to parse cookie header as ASCII")?;
-
-    for pair in cookie_str.split("; ") {
-        let mut parts = pair.splitn(2, '=');
-
-        if let (Some(name), Some(value)) = (parts.next(), parts.next())
-            && name == DEVICE_JWT_COOKIE_NAME
-        {
-            return Ok(Some(SecretString::from(value.to_string())));
-        }
-    }
-    Ok(None)
+// Record newly issued cookies as they arrive, including on redirects. A lookup
+// at the login root can miss a narrower path or return the preloaded cookie.
+#[derive(Default)]
+pub(super) struct SessionCookies {
+    jar: Jar,
+    refreshed: Mutex<Option<SecretString>>,
 }
 
-pub async fn authenticate(
+impl CookieStore for SessionCookies {
+    fn cookies(&self, url: &Url) -> Option<HeaderValue> {
+        self.jar.cookies(url)
+    }
+
+    fn set_cookies(&self, headers: &mut dyn Iterator<Item = &HeaderValue>, url: &Url) {
+        let trusted = url.scheme() == "https"
+            && matches!(url.host_str(), Some(LOGIN_HOST | "www.o2online.de"));
+        let mut headers = headers.inspect(|header| {
+            if trusted
+                && let Ok(raw) = header.to_str()
+                && let Some((name, value)) =
+                    raw.split(';').next().and_then(|pair| pair.split_once('='))
+                && name.trim() == DEVICE_JWT_COOKIE_NAME
+                && !value.trim().is_empty()
+            {
+                *self.refreshed.lock().unwrap() = Some(SecretString::from(value.trim().to_owned()));
+            }
+        });
+        self.jar.set_cookies(&mut headers, url);
+    }
+}
+
+pub(super) async fn authenticate(
     client: &reqwest::Client,
-    jar: &Arc<Jar>,
+    cookies: &SessionCookies,
     login: Login<'_>,
 ) -> Result<Option<SecretString>, SourceError> {
-    load_device_jwt(jar, login.device)?;
+    load_device_jwt(&cookies.jar, login.device)?;
     let token_id = walk_auth_chain(client, &login).await?;
-    establish_portal_session(client, jar, &token_id).await?;
-    Ok(device_jwt(jar)?.filter(|value| {
-        Some(value.expose_secret()) != login.device.map(ExposeSecret::expose_secret)
-    }))
+    establish_portal_session(client, &cookies.jar, &token_id).await?;
+    Ok(cookies.refreshed.lock().unwrap().take())
 }
 
 #[cfg(test)]
@@ -343,11 +349,34 @@ mod tests {
     }
 
     #[test]
-    fn read_updated_device_from_session_without_keyring() {
-        let jar = Arc::new(Jar::default());
-        load_device_jwt(&jar, Some(&SecretString::from("old"))).unwrap();
+    fn prefer_refreshed_device_even_when_cookie_scope_changes() {
+        let cookies = SessionCookies::default();
+        load_device_jwt(&cookies.jar, Some(&SecretString::from("old"))).unwrap();
+        assert!(cookies.refreshed.lock().unwrap().is_none());
         let url = Url::parse(AUTHENTICATE_URL).unwrap();
-        jar.add_cookie_str("device-jwt-c=new; Path=/; Secure", &url);
-        assert_eq!(device_jwt(&jar).unwrap().unwrap().expose_secret(), "new");
+        for header in [
+            "device-jwt-c=first; Path=/; Secure",
+            "device-jwt-c=new; Domain=.o2online.de; Path=/signin; Secure",
+        ] {
+            cookies.set_cookies(
+                &mut std::iter::once(&HeaderValue::from_static(header)),
+                &url,
+            );
+        }
+        let other = Url::parse("https://example.org/").unwrap();
+        cookies.set_cookies(
+            &mut std::iter::once(&HeaderValue::from_static("device-jwt-c=other")),
+            &other,
+        );
+        assert_eq!(
+            cookies
+                .refreshed
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .expose_secret(),
+            "new"
+        );
     }
 }

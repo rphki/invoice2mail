@@ -112,7 +112,7 @@ pub struct Login<'a> {
 
 #[derive(Debug, Error)]
 pub enum SourceError {
-    #[error("password rejected")]
+    #[error("password rejected, run interactively to update it")]
     InvalidPassword,
     #[error("portal session rejected")]
     InvalidSession,

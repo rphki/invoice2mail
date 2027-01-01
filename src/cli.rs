@@ -3,8 +3,7 @@ use chrono::NaiveDate;
 use clap::{ArgGroup, Parser, Subcommand};
 
 use crate::config::{self, Config, SinkBinding, SinkInstance};
-use crate::credentials::delete_source_credentials;
-use crate::credentials::open_source;
+use crate::credentials::{Account, Mode};
 use crate::mark::{MarkOutcome, run_mark};
 use crate::shutdown;
 use crate::sinks::paperless::{PaperlessClient, resolve_token};
@@ -153,8 +152,14 @@ async fn transfer_attempt(
     state: &StateStore,
     dry_run: bool,
 ) -> Result<TransferOutcome, SourceError> {
-    let mut source = open_source(kind, instance_name).await?;
-    run_transfer(source.as_mut(), targets, state, dry_run).await
+    Account {
+        kind,
+        name: instance_name,
+    }
+    .run(Mode::for_run(dry_run), |mut source| async move {
+        run_transfer(source.as_mut(), targets, state, dry_run).await
+    })
+    .await
 }
 
 async fn mark_attempt(
@@ -165,30 +170,14 @@ async fn mark_attempt(
     until: Option<NaiveDate>,
     dry_run: bool,
 ) -> Result<MarkOutcome, SourceError> {
-    let mut source = open_source(kind, instance_name).await?;
-    run_mark(source.as_mut(), sink_ids, state, until, dry_run).await
-}
-
-/// Run `operation` and, on `SourceError::InvalidPassword`, delete the keyring entry for
-/// `instance_name`, prompt for replacements, and retry exactly once.
-async fn with_credential_retry<F, Fut, T>(
-    instance_name: &str,
-    mut operation: F,
-) -> Result<T, SourceError>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<T, SourceError>>,
-{
-    match operation().await {
-        Ok(value) => return Ok(value),
-        Err(SourceError::InvalidPassword) => {
-            delete_source_credentials(instance_name).ok();
-            eprintln!("[{instance_name}] credentials rejected, re-prompting and retrying once");
-        }
-        Err(other) => return Err(other),
+    Account {
+        kind,
+        name: instance_name,
     }
-
-    operation().await
+    .run(Mode::for_run(dry_run), |mut source| async move {
+        run_mark(source.as_mut(), sink_ids, state, until, dry_run).await
+    })
+    .await
 }
 
 async fn execute_transfer_one(instance_name: &str, dry_run: bool) -> anyhow::Result<()> {
@@ -207,10 +196,9 @@ async fn execute_transfer_one(instance_name: &str, dry_run: bool) -> anyhow::Res
     let state = StateStore::open(&config::state_path()?).await?;
     let label = instance_label(instance_name, kind);
 
-    let outcome = with_credential_retry(instance_name, || {
-        transfer_attempt(instance_name, kind, &targets, &state, dry_run)
-    })
-    .await?;
+    let outcome = transfer_attempt(instance_name, kind, &targets, &state, dry_run)
+        .await
+        .with_context(|| format!("[{label}] failed"))?;
 
     print_transfer_outcome(&label, &outcome, dry_run);
     Ok(())
@@ -249,10 +237,7 @@ async fn execute_transfer_many(filter: SourceFilter, dry_run: bool) -> anyhow::R
             continue;
         }
 
-        let result = with_credential_retry(&instance_name, || {
-            transfer_attempt(&instance_name, kind, &targets, &state, dry_run)
-        })
-        .await;
+        let result = transfer_attempt(&instance_name, kind, &targets, &state, dry_run).await;
 
         match result {
             Ok(outcome) => print_transfer_outcome(&label, &outcome, dry_run),
@@ -290,10 +275,9 @@ async fn execute_mark_one(
 
     let label = instance_label(instance_name, kind);
 
-    let outcome = with_credential_retry(instance_name, || {
-        mark_attempt(instance_name, kind, &sink_ids, &state, until, dry_run)
-    })
-    .await?;
+    let outcome = mark_attempt(instance_name, kind, &sink_ids, &state, until, dry_run)
+        .await
+        .with_context(|| format!("[{label}] failed"))?;
 
     print_mark_outcome(&label, &outcome, dry_run);
     Ok(())
@@ -336,10 +320,7 @@ async fn execute_mark_many(
             continue;
         }
 
-        let result = with_credential_retry(&instance_name, || {
-            mark_attempt(&instance_name, kind, &sink_ids, &state, until, dry_run)
-        })
-        .await;
+        let result = mark_attempt(&instance_name, kind, &sink_ids, &state, until, dry_run).await;
 
         match result {
             Ok(outcome) => print_mark_outcome(&label, &outcome, dry_run),
@@ -444,14 +425,7 @@ fn sink_names_bound_to(source_name: &str, config: &Config) -> anyhow::Result<Vec
 }
 
 fn log_source_error(label: &str, error: &SourceError) {
-    match error {
-        SourceError::InvalidPassword => {
-            eprintln!("[{label}] password still rejected after retry");
-        }
-        other => {
-            eprintln!("[{label}] failed: {other}");
-        }
-    }
+    eprintln!("[{label}] failed: {error:#}");
 }
 
 fn log_other(label: &str, error: &anyhow::Error) {

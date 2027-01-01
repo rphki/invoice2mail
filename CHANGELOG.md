@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Open the keyring only when needed. Background access times out after 30 seconds. Help works without an available keyring.
+- Retry a rejected session once. Setup and password replacement now require successful portal authentication before saving credentials.
+- Store O2 device credentials separately for each account and login. The first interactive run may require SMS verification again.
+
 ### Fixed
 
 - Report missing invoice documents and skip conflicting references while processing other invoices. Repeated references appear once.
@@ -14,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Leave the keyring unchanged during previews and retain saved passwords after failed replacements.
 - Removed raw portal response dumps and sensitive HTTP diagnostics.
 
 - Updated dependencies with known vulnerabilities.

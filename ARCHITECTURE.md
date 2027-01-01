@@ -31,20 +31,20 @@ flowchart LR
     SNK --> OUT((Directory or Paperless-ngx))
 ```
 
-Everything runs sequentially in one process. There is no daemon, scheduler, process lock, or retry with backoff.
+The CLI processes accounts sequentially in one process. There is no daemon, scheduler, process lock, or retry with backoff.
 
 ## Modules
 
 | Path | Responsibility |
 |---|---|
-| `src/main.rs` | Set up logging and the keyring, install the Ctrl-C handler, run the CLI, map any error to exit code 1 |
-| `src/cli.rs` | Define commands, select source instances, build sinks, retry rejected credentials, print results |
+| `src/main.rs` | Set up logging, install the Ctrl-C handler, run the CLI, map any error to exit code 1 |
+| `src/cli.rs` | Define commands, select source instances, build sinks and print results |
 | `src/transfer.rs` | Transfer loop: list, skip known invoices, download, deliver, record |
 | `src/mark.rs` | Record listed invoices as delivered without downloading them |
 | `src/state.rs`, `migrations/` | SQLite access through SQLx and embedded migrations |
 | `src/config.rs` | TOML model, instance name validation, load and save, platform paths |
-| `src/credentials.rs` | Resolve credentials, open providers and save updated O2 device credentials |
-| `src/keystore.rs` | Thin wrapper around the OS keyring |
+| `src/credentials.rs` | Resolve credentials, retry sign-in and persist verified secrets |
+| `src/keystore.rs` | Lazy OS keyring access, scoped keys and noninteractive deadlines |
 | `src/http.rs` | Shared `reqwest` settings: 10 s connect timeout, 60 s total timeout, browser user agent |
 | `src/shutdown.rs`, `src/tty.rs` | Ctrl-C flag and the check for an interactive terminal |
 | `src/sources/` | `Source` trait, `sources!` registration macro, provider clients, source wizard |
@@ -59,7 +59,7 @@ Everything runs sequentially in one process. There is no daemon, scheduler, proc
 - `list_invoices(since)` returns a `Listing` with valid invoices and individual document issues. Transfer and mark report the issues and process the remaining invoices.
 - `download_invoice(invoice)` returns `InvoiceContent { bytes, filename, content_type }`. It uses the document lookup from the latest successful listing on that instance. Starting another listing clears the lookup.
 
-The CLI and setup wizard call `credentials::open_source`. It resolves credentials and passes them, the optional O2 device credential and permission to interact to `SourceKind::build`. The provider signs in and discovers contracts. The caller saves any updated device credential. Neither portal client accesses the keyring.
+The CLI and setup wizard call `credentials::Account::run`. It resolves credentials and passes them, the optional O2 device credential and permission to interact to `SourceKind::build`. The provider signs in and discovers contracts. Outside previews, the caller saves newly issued device credentials and verified passwords. A failed write stops the operation. Neither portal client accesses the keyring.
 
 `SourceError` distinguishes password rejection, session rejection, required verification and other failures. A 401 on password submission or a repeated O2 password prompt signals password rejection. A 401 or 403 from an authenticated API signals session rejection.
 
@@ -77,14 +77,14 @@ With `--all` or `--kind`, a failing source does not stop the others. The process
 
 ## Transfer flow
 
-1. `main` opens the OS keyring. If this fails, every command stops, including `--help`.
+1. `main` starts the CLI. Help and local operations need no keyring initialization.
 2. `cli` loads the configuration, opens the database, and runs pending migrations. Both database steps also happen in a dry run.
 3. Sinks for the source's bindings are built. Paperless reads its token from the keyring.
 4. The source is built, which signs in to the portal.
 5. `state.last_issued_date` returns the newest issue date recorded for the source across all sinks. The listing is limited to invoices on or after that date.
 6. For each invoice, in the order the portal returned it, the loop looks up which sinks have no record. If there are any, it downloads the PDF once, delivers it to each, and inserts one row after each delivery.
-7. The first listing, download, delivery, or database error ends the transfer for that source.
-8. Only on `InvalidPassword`, `cli` deletes the keyring entry and runs steps 4 to 7 once more, which prompts for new credentials.
+7. On a rejected session during login, listing or download, the account signs in again once with the same credentials and repeats the operation. Already recorded deliveries are skipped. A second session rejection or another operation error stops that source.
+8. Only explicit password rejection during login allows one interactive replacement. The previous password stays in the keyring until authentication succeeds. A dry run may prompt but never writes passwords, login names or device credentials.
 
 Ctrl-C sets a flag that is checked between invoices. The current invoice finishes first, and an interrupted run exits with 0 if nothing failed.
 
@@ -119,7 +119,7 @@ If upstream becomes unavailable, this fork's Git history preserves the [original
 |---|---|---|
 | Sign-in | Session start, then OAuth authorization code with PKCE | Multi-step callback chain with proof of work, password, and optional SMS code |
 | Session | Bearer token held in memory | Cookies held in memory |
-| Persisted after sign-in | Nothing | Device credential under one keyring entry shared by all O2 instances |
+| Persisted after sign-in | Verified password | Verified password and separate per-login device credential |
 | Contracts covered | Every billing account in the user info response | Active subscriptions of type `MOBILE` |
 | Document chosen | All distinct references with category `invoice` and a document ID must agree | First document with a nonempty bill number and type |
 | Invoice identity | Invoice number | Bill number |
@@ -127,7 +127,7 @@ If upstream becomes unavailable, this fork's Git history preserves the [original
 
 Both clients filter by issue date before reporting missing documents. `src/sources/listing.rs` collects candidates across all contracts of one source instance. For a given invoice number, Vodafone compares the billing account URN and document ID. O2 compares the subscription ID and document type. Identical references collapse into one invoice. A conflict excludes that number from both the listing and the download lookup, even if it recurs. Neither client checks PDF integrity.
 
-The O2 chain allows at most 12 steps. Without interactive permission it stops before requesting an SMS or prompting for a code. Provider diagnostics omit raw HTTP bodies, headers, request URLs and unrecognized stage names. Decoding errors do not write response files.
+The O2 chain allows at most 12 steps and submits the password once. The cookie store tracks device cookies issued by the O2 login and portal hosts during sign-in, including redirects. A changed domain or path cannot hide a refresh behind the preloaded cookie. Without interactive permission it stops before requesting an SMS or prompting for a code. Provider diagnostics omit raw HTTP bodies, headers, request URLs and unrecognized stage names. Decoding errors do not write response files.
 
 ## Destinations
 
@@ -140,9 +140,13 @@ The O2 chain allows at most 12 steps. Without interactive permission it stops be
 |---|---|
 | Configuration | `config.toml` in the platform configuration directory from `directories::ProjectDirs("de", "dasprids", "papermill")` |
 | State | `state.db` in the corresponding data directory, in WAL mode |
-| Secrets | OS keyring, service `papermill` |
+| Secrets | OS keyring, services `invoice2mail` and legacy `papermill` |
 
-Keyring accounts are `source:<instance>` for credentials as JSON, `sink:<instance>` for Paperless tokens, and `source:o2:device-jwt` for the O2 device credential. On Linux the keyring is the Secret Service, reached over D-Bus.
+The keyring opens on first access. Only a missing entry allows a prompt. In a background run a native worker handles each access with a 30-second deadline. After a timeout, further keyring calls fail immediately for that process. The runtime can exit without joining a blocked worker. On Linux the backend is Secret Service over D-Bus.
+
+New entries use the `invoice2mail` service. Keys consist of a purpose and a SHA-256 digest of length-prefixed UTF-8 fields. Portal passwords and O2 device credentials have separate purposes and include provider, instance and login. The reserved SMTP key uses host, port and username.
+
+Until the configuration supplies usernames, a separate login entry identifies the current username by provider and instance. If absent, the Papermill CLI can read its legacy `source:<instance>` JSON. Normal runs leave those entries untouched. The old shared `source:o2:device-jwt` is ignored. Paperless continues to use `papermill` entries named `sink:<instance>`.
 
 The database has one table:
 
@@ -166,4 +170,4 @@ Checks run locally with `scripts/checks.sh` and the Git hooks in `.githooks/`. G
 
 See [WORKFLOW.md](WORKFLOW.md) for the procedure.
 
-Unit tests cover configuration parsing, file name handling, source registration, wizard action IDs, and the O2 proof of work. Synthetic provider tests cover listing, error classification, O2 interaction and response diagnostics. They do not verify live portal behaviour or OS keyring integration.
+Unit tests cover configuration parsing, file name handling, source registration, wizard action IDs, and the O2 proof of work. Synthetic provider tests cover listing, error classification, O2 interaction and response diagnostics. An isolated store and simulated portal exercise retries and secret persistence. A subprocess tests shutdown with a stalled worker and a simulated deadline. Live portals and native keyrings remain unverified.

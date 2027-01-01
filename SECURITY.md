@@ -2,6 +2,10 @@
 
 invoice2mail signs in to customer accounts, stores credentials in the operating system's credential store and handles invoices. Please report security problems privately.
 
+## Credential handling
+
+The CLI stores verified portal passwords and O2 device credentials separately in the operating system keyring. A preview never updates credentials. If a scheduled run reports a locked keyring, unlock it in the intended desktop session and retry interactively. O2 may require a new SMS verification because the old shared Papermill device credential is ignored. Never include a device credential or verification code in a report.
+
 ## Supported versions
 
 invoice2mail has no release yet. Until the first one, fixes are made on `main` only. After that, only the latest release receives security fixes.

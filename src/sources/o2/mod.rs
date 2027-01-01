@@ -4,7 +4,6 @@ use std::sync::Arc;
 use anyhow::Context;
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use reqwest::cookie::Jar;
 use secrecy::SecretString;
 use serde::de::DeserializeOwned;
 
@@ -41,7 +40,7 @@ impl O2Source {
         instance_name: &str,
         login: Login<'_>,
     ) -> Result<(Self, Option<SecretString>), SourceError> {
-        let jar = Arc::new(Jar::default());
+        let jar = Arc::new(auth::SessionCookies::default());
         let http = crate::http::client_builder()
             .cookie_provider(jar.clone())
             .build()
