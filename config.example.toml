@@ -1,0 +1,32 @@
+since = "2026-01-01"
+
+[archive]
+directory = "~/Invoices"
+
+[mail]
+host = "smtp.example.com"
+port = 587
+encryption = "starttls"
+username = "sender@example.com"
+from = "sender@example.com"
+to = "receipts@example.org"
+notify = "me@example.com"
+
+[[accounts]]
+name = "vodafone-work"
+provider = "vodafone"
+username = "work@example.com"
+send_mail = true
+
+[[accounts]]
+name = "o2-work"
+provider = "o2"
+username = "o2-work@example.com"
+since = "2026-07-01"
+send_mail = true
+
+[[accounts]]
+name = "o2-personal"
+provider = "o2"
+username = "personal@example.com"
+send_mail = false

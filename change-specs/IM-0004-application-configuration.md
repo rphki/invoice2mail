@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-01
 ---
 
@@ -36,9 +36,9 @@ Use the existing TOML parser. Reject duplicate keys and unknown fields. Resolve 
 
 Reject password fields. Do not rewrite configuration or echo entire input lines in diagnostics. Keep real account data out of examples.
 
-## Open questions
+## Decision
 
-If the effective notification address equals the invoice inbox, how should the program enforce the rule against sending diagnostics there? Proposed default: reject that configuration and request a distinct `notify` address.
+Reject the configuration if the effective notification address equals the invoice inbox, including when `notify` defaults to `from`. Request a distinct `notify` address.
 
 ## Acceptance criteria
 
@@ -50,3 +50,7 @@ If the effective notification address equals the invoice inbox, how should the p
 ## Doc updates
 
 Add an example TOML file with fictional data and update `ARCHITECTURE.md`. Keep example values consistent with `SPEC.md`.
+
+## Implementation notes
+
+The parser is compiled in tests until IM-0007. The [example](../config.example.toml) matches the TOML block in SPEC.md. Mailbox validation supports single bare ASCII addresses with a dotted domain. Platform path tests use supplied directory roots. Native Windows drive handling and Linux XDG resolution remain unverified on this macOS development system.

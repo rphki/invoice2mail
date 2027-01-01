@@ -42,7 +42,8 @@ The CLI processes accounts sequentially in one process. There is no daemon, sche
 | `src/transfer.rs` | Transfer loop: list, skip known invoices, download, deliver, record |
 | `src/mark.rs` | Record listed invoices as delivered without downloading them |
 | `src/state.rs`, `migrations/` | SQLite access through SQLx and embedded migrations |
-| `src/config.rs` | TOML model, instance name validation, load and save, platform paths |
+| `src/config.rs` | Inherited Papermill TOML model, instance name validation, load and save, platform paths |
+| `src/invoice2mail/` | New CLI and read-only configuration parser, compiled in tests until IM-0007 |
 | `src/credentials.rs` | Resolve credentials, retry sign-in and persist verified secrets |
 | `src/keystore.rs` | Lazy OS keyring access, scoped keys and noninteractive deadlines |
 | `src/http.rs` | Shared `reqwest` settings: 10 s connect timeout, 60 s total timeout, browser user agent |
@@ -64,6 +65,14 @@ The CLI and setup wizard call `credentials::Account::run`. It resolves credentia
 `SourceError` distinguishes password rejection, session rejection, required verification and other failures. A 401 on password submission or a repeated O2 password prompt signals password rejection. A 401 or 403 from an authenticated API signals session rejection.
 
 `Sink` (`src/sinks/mod.rs`) has one operation. `deliver(context)` returns a receipt with an optional reference.
+
+## invoice2mail configuration during the transition
+
+[IM-0004](change-specs/IM-0004-application-configuration.md) introduces a separate parser for the [example configuration](config.example.toml). The Papermill executable still uses its existing CLI and configuration. IM-0007 will connect the new parser to the entry point.
+
+`Request::parse` validates command options, reads the selected TOML file and checks the account filter and mail requirements. It returns Clap errors with exit code 2 for invalid input. It never opens the keyring, contacts a provider or creates files. TOML diagnostics omit input lines and values.
+
+`directories::BaseDirs` supplies the home, configuration and local data directories, including Linux XDG overrides and separate Windows roaming and local roots. Relative archive and database paths start at the configuration file's parent. Each account receives a fixed inclusive start date. Mail settings accept single bare ASCII addresses. The effective notification address defaults to the sender and must differ from the invoice recipient, ignoring ASCII case.
 
 ## Commands
 

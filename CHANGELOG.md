@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added [an example configuration](config.example.toml) for the upcoming invoice2mail CLI. The current Papermill commands still use their original configuration.
+
 ### Changed
 
 - Open the keyring only when needed. Background access times out after 30 seconds. Help works without an available keyring.
