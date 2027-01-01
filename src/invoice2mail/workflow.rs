@@ -5,7 +5,7 @@ use super::download::{self, Download};
 use super::mail::{Mailer, Post};
 use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
 use super::state::{History, Reader, RunOutcome, Writer};
-use super::{Command, Request, delivery, notify};
+use super::{Command, Request, delivery, discard, notify};
 use crate::prompt::Prompt;
 use crate::shutdown;
 use crate::sources::SourceError;
@@ -20,7 +20,7 @@ pub(super) async fn run(
         req,
         async |job, history| download::portal(req.dry_run, user, job, history).await,
         &mut post,
-        user.is_none(),
+        user,
         reporter,
     )
     .await
@@ -42,9 +42,10 @@ pub(super) async fn run_with(
     req: &Request,
     visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
     post: &mut impl Post,
-    unattended: bool,
+    user: Option<&dyn Prompt>,
     mut reporter: Reporter,
 ) -> Result<RunResult> {
+    let unattended = user.is_none();
     let downloads = matches!(req.command, Command::Run | Command::Download);
     let sends = matches!(req.command, Command::Run | Command::Send);
     // Only these commands may contact SMTP. Somebody present sees the errors.
@@ -79,7 +80,7 @@ pub(super) async fn run_with(
             Some(id)
         }
     };
-    let finished = phases(req, &mut history, visit, post, alert, &mut reporter).await;
+    let finished = phases(req, &mut history, visit, post, user, alert, &mut reporter).await;
     let result = reporter.result;
     if let (Some(id), History::Write(writer)) = (run, &mut history) {
         let outcome = match &finished {
@@ -105,14 +106,20 @@ async fn phases(
     history: &mut History,
     visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
     post: &mut impl Post,
+    user: Option<&dyn Prompt>,
     alert: Option<&Mail>,
     reporter: &mut Reporter,
 ) -> Result<()> {
     let sends = req.command != Command::Download;
-    if req.command != Command::Send {
+    // Decide before contacting anybody. Without a user, such mail stays blocked.
+    let kept = match user {
+        Some(user) if sends => !discard::ask(req, history, user, reporter).await?,
+        _ => false,
+    };
+    if !kept && req.command != Command::Send {
         download::run(req, history, visit, reporter).await?;
     }
-    if sends && !shutdown::is_shutting_down() {
+    if sends && !kept && !shutdown::is_shutting_down() {
         delivery::run(req, history, post, reporter).await?;
     }
     let result = &mut reporter.result;
@@ -129,7 +136,7 @@ async fn phases(
     // Mail that stays queued is expected after a download and in a preview.
     let undelivered = sends && !req.dry_run && result.pending > 0;
     let ok = result.problems.is_empty() && !blocked && result.uncertain == 0 && !undelivered;
-    result.interrupted = shutdown::is_shutting_down();
+    result.interrupted = kept || shutdown::is_shutting_down();
     result.success = ok && !result.interrupted;
     if !ok
         && !result.interrupted
@@ -139,7 +146,7 @@ async fn phases(
             Some(reader) => reader.outbox(req.account.as_deref()).await?,
             None => Vec::new(),
         };
-        let text = notify::summary(&reporter.result.problems, &rows);
+        let text = notify::summary(req, &reporter.result.problems, &rows);
         notify::send(mail, post, text, reporter).await;
     }
     post.close().await;

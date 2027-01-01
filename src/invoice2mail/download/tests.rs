@@ -21,7 +21,7 @@ async fn run_with(
         req,
         visit,
         &mut None::<Mailer>,
-        false,
+        Some(&crate::prompt::fake::Answers::new("", "")),
         Reporter::new(|_| ()),
     )
     .await

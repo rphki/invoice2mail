@@ -11,6 +11,7 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 | `workflow.rs` | `run`, `download` and `send`: one history, both phases, totals, failure notification |
 | `download.rs` | portal phase |
 | `delivery.rs` | SMTP phase, `resolve` and `resend` |
+| `discard.rs` | question about queued mail that the configuration no longer permits |
 | `mail/` | message encoding, SMTP client, `test-mail` |
 | `notify.rs` | text and submission of the failure notification |
 | `report.rs` | queries for `status` and `outbox` |
@@ -28,10 +29,10 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 2. Process invoices by date and number. For a known identity check the stored file exists and report missing files without changing delivery state. For new identities check path ownership, then download, validate and publish before inserting a row. A preview only lists prospective actions.
 3. A matching existing PDF without a row requires a fresh provider copy for comparison. With mail enabled it enters the outbox as uncertain with zero attempts. Newly published PDFs enter as pending. Local-only accounts always register disabled rows.
 4. Individual failures allow independent work to continue. Database errors stop further external work. `report.rs` reads SQLite directly without portal or keyring access. Unfiltered reports include historical accounts removed from the configuration.
-
-5. `delivery.rs` takes a snapshot of the pending rows in scope, ordered by issue date and ID. For each row it checks the account, its `send_mail` flag and the recipient, reads the verified PDF bytes and encodes the message. Only then does it connect. A local problem or an outage stores a reason without counting an attempt. After one failed connection, the remaining rows keep the same reason.
-6. Directly before submission the row becomes `sending`. The reply decides between `sent`, `pending` and `uncertain`. If a state update fails, sending stops and the next writer marks the row as uncertain.
-7. If an unattended `run` or `send` fails, `notify.rs` sends one summary directly. It is not queued. An interrupt or an unreliable state suppresses it. A second interrupt ends the process at once.
+5. With a user present, `run` and `send` first call `discard.rs`, before any portal or mail server is contacted. It groups the pending and uncertain rows that `authorize` in `delivery.rs` refuses by account and cause, and asks about each group. Declining ends the command and records the run as `interrupted`.
+6. `delivery.rs` takes a snapshot of the pending rows in scope, ordered by issue date and ID. For each row it checks the account, its `send_mail` flag and the recipient, reads the verified PDF bytes and encodes the message. Only then does it connect. A local problem or an outage stores a reason without counting an attempt. After one failed connection, the remaining rows keep the same reason.
+7. Directly before submission the row becomes `sending`. The reply decides between `sent`, `pending` and `uncertain`. If a state update fails, sending stops and the next writer marks the row as uncertain.
+8. If an unattended `run` or `send` fails, `notify.rs` sends one summary directly. It is not queued. An interrupt or an unreliable state suppresses it. A second interrupt ends the process at once.
 
 ## Results
 
@@ -119,7 +120,7 @@ The [migrations](migrations-invoice2mail) are independent of Papermill's. The st
 - A reader opens an existing database read-only and verifies migration versions and checksums. A preview with no database warns and assumes empty history. Status totals, detailed lists and the pending and uncertain outbox query the database independently of configured accounts.
 - A writer holds an exclusive OS lock on a sibling file such as `state.db.lock` for its entire lifetime. The file stays in place after the OS releases the lock. New files use mode 0600 and new directories 0700 on Unix.
 - Before migration, the writer inspects existing databases read-only and rejects Papermill's `uploaded_invoices`. Without an invoice schema, an archive containing files other than the state file and its lock blocks initialization. Restore the matching database or use an empty archive.
-- New rows start as `disabled` or `pending`. Verified existing files without a row start as `uncertain` if mail is enabled. A disabled row has no recipient or delivery transition. The delivery transitions work as follows. A guarded update claims a pending invoice as `sending` and counts the attempt. Acceptance records `sent`, rejection restores `pending`, and an unknown outcome records `uncertain`. The next writer converts abandoned `sending` rows to `uncertain` before returning. Only explicit confirmation or retry resolves uncertainty. Resending preserves the previous submission timestamp until confirmation.
+- New rows start as `disabled` or `pending`. Verified existing files without a row start as `uncertain` if mail is enabled. A disabled row has no recipient or delivery transition. The delivery transitions work as follows. A guarded update claims a pending invoice as `sending` and counts the attempt. Acceptance records `sent`, rejection restores `pending`, and an unknown outcome records `uncertain`. The next writer converts abandoned `sending` rows to `uncertain` before returning. Only explicit confirmation or retry resolves uncertainty. Resending preserves the previous submission timestamp until confirmation. Discarding turns the named pending or uncertain rows into `disabled` in one transaction, which clears the recipient and diagnostic and keeps attempts and timestamps.
 - The table `runs` records each `run`, `download` and `send`. `workflow.rs` writes the entry before the first external action and completes it with the outcome and the `RunResult` as JSON. The next writer marks an abandoned entry as `interrupted`. Previews write nothing.
 - After an update with a new migration, readers reject the older database until a writing command has migrated it.
 - Insertions and guarded transitions commit before returning. No transaction spans a portal or SMTP operation.

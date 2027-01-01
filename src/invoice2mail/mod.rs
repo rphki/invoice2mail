@@ -7,6 +7,7 @@ mod archive;
 mod config;
 mod console;
 mod delivery;
+mod discard;
 mod download;
 mod mail;
 mod notify;

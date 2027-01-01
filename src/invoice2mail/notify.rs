@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+use super::Request;
 use super::config::Mail;
+use super::delivery::{self, Obstacle};
 use super::mail::{Outcome, Post, compose};
 use super::results::{Problem, Reporter, Update};
 use super::state::{Invoice, Status};
@@ -16,7 +18,7 @@ pub(super) fn unavailable() -> String {
 
 /// Lists what needs attention and the command that helps. Invoice numbers,
 /// logins and local paths stay out of the message.
-pub(super) fn summary(problems: &[Problem], deliveries: &[Invoice]) -> String {
+pub(super) fn summary(req: &Request, problems: &[Problem], deliveries: &[Invoice]) -> String {
     let mut text = String::from("The last unattended run needs your attention.\n");
     let mut accounts = BTreeMap::<&str, BTreeMap<&str, usize>>::new();
     for problem in problems {
@@ -52,7 +54,10 @@ pub(super) fn summary(problems: &[Problem], deliveries: &[Invoice]) -> String {
                 .as_deref()
                 .unwrap_or("Existing PDF without a delivery record")
         );
-        let _ = if row.mail_status == Status::Uncertain {
+        let obstacle = delivery::authorize(&req.config, row).err();
+        let _ = if let Some(obstacle) = obstacle {
+            blocked(&mut text, row, obstacle)
+        } else if row.mail_status == Status::Uncertain {
             writeln!(
                 text,
                 "  If the recipient has it: invoice2mail resolve {0} --sent\n  \
@@ -68,6 +73,22 @@ pub(super) fn summary(problems: &[Problem], deliveries: &[Invoice]) -> String {
     }
     text.push_str("\nIf the scheduled command uses --config, add the same option.\n");
     text
+}
+
+/// Only the user can decide about mail that the configuration no longer permits.
+fn blocked(text: &mut String, row: &Invoice, obstacle: Obstacle) -> std::fmt::Result {
+    if row.mail_status == Status::Uncertain {
+        writeln!(
+            text,
+            "  {}\n  If the recipient has it: invoice2mail resolve {} --sent",
+            obstacle.reason(),
+            row.id
+        )?;
+    }
+    writeln!(
+        text,
+        "  Restore the setting, or discard the mail by running in a terminal: invoice2mail send"
+    )
 }
 
 /// Sends one message directly. It is neither queued nor repeated, and a failure

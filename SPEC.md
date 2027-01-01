@@ -201,7 +201,7 @@ The second table records each `run`, `download` and `send`: command, account fil
 
 **Invoice identity.** Both current providers use the invoice number as the external ID. Collapse identical references in a listing. If the same number points to conflicting documents, report the conflict before overwriting any lookup entry and skip that invoice. A provider that issues distinct invoices with identical numbers must supply a stable disambiguating key.
 
-**Delivery policy.** Capture the recipient and delivery decision when archiving. An invoice marked `disabled` stays local even if delivery is enabled later. If an account disappears, delivery is disabled, or the configured recipient changes, keep outstanding entries visible and block delivery with an explanation. Never silently redirect queued invoices.
+**Delivery policy.** Capture the recipient and delivery decision when archiving. An invoice marked `disabled` stays local even if delivery is enabled later. If an account disappears, delivery is disabled, or the configured recipient changes, keep outstanding entries visible and block delivery with an explanation. Never silently redirect queued invoices. At the start of an interactive `run` or `send`, before contacting a portal or mail server, ask whether to discard the blocked pending and uncertain entries. The default is no, which changes nothing and ends the command with exit code `1`. Discarding sets `disabled` and clears the recipient and last error. Discarded mail is never sent, even if the setting returns. See [IM-0015](change-specs/IM-0015-discard-deliveries.md).
 
 **Concurrency.** Only one writer may use a database at a time. Hold an exclusive OS-managed lock across both phases. A competing writer must exit with an error. Keep SQLite transactions short and outside network operations. Each archive belongs to exactly one database.
 
@@ -228,12 +228,13 @@ Send one plain MIME message per invoice using authenticated SMTP over TLS, for e
 | Subject | Vodafone invoice 001234 dated 2026-07-01 |
 | Attachment | `2026-07-01_vodafone-work_001234.pdf` |
 
-1. Select eligible `pending` IDs once at the beginning of the send phase. Attempt each at most once per run.
-2. Check account authorization and recipient. Read the archive file and compare its checksum with SQLite. Attach only the verified bytes. Record a clear error and block delivery if the file is missing or changed.
-3. Check the encoded MIME message against a limit of 20,000,000 bytes, or the smaller `SIZE` the server advertises. Local validation and configuration failures leave the invoice pending without incrementing `attempts`.
-4. Immediately before SMTP submission, conditionally update `pending` to `sending`, increment `attempts`, and set `last_attempt_at` in one transaction. Proceed only after a successful commit affecting exactly one row.
-5. If connecting, negotiating TLS or signing in fails, nothing is submitted. Keep the remaining invoices pending with that reason and without counting an attempt. After a final positive SMTP response, set `sent` and `sent_at` and clear `last_error`. After an explicit rejection, restore `pending` and save a sanitized error. Treat only failures to connect, sign in, or negotiate TLS and explicit 4xx or 5xx replies as certain.
-6. If acceptance is unknown, such as a lost connection after transmission without a final response, set `uncertain`. On the next writer startup, after acquiring the lock, convert any leftover `sending` rows to `uncertain`. Show these in the outbox and never retry them automatically.
+1. Settle mail that the configuration no longer permits, as described in section 4. Unattended runs and previews neither ask nor discard.
+2. Select eligible `pending` IDs once at the beginning of the send phase. Attempt each at most once per run.
+3. Check account authorization and recipient. Read the archive file and compare its checksum with SQLite. Attach only the verified bytes. Record a clear error and block delivery if the file is missing or changed.
+4. Check the encoded MIME message against a limit of 20,000,000 bytes, or the smaller `SIZE` the server advertises. Local validation and configuration failures leave the invoice pending without incrementing `attempts`.
+5. Immediately before SMTP submission, conditionally update `pending` to `sending`, increment `attempts`, and set `last_attempt_at` in one transaction. Proceed only after a successful commit affecting exactly one row.
+6. If connecting, negotiating TLS or signing in fails, nothing is submitted. Keep the remaining invoices pending with that reason and without counting an attempt. After a final positive SMTP response, set `sent` and `sent_at` and clear `last_error`. After an explicit rejection, restore `pending` and save a sanitized error. Treat only failures to connect, sign in, or negotiate TLS and explicit 4xx or 5xx replies as certain.
+7. If acceptance is unknown, such as a lost connection after transmission without a final response, set `uncertain`. On the next writer startup, after acquiring the lock, convert any leftover `sending` rows to `uncertain`. Show these in the outbox and never retry them automatically.
 
 ### Resolving an uncertain delivery
 
@@ -249,7 +250,7 @@ Before scheduling runs, verify the recipient's sender allowlist, attachment rule
 
 A failed scheduled run is easy to miss on a desktop computer. If `run` or `send` ends with exit code `1` without an interactive terminal and a `mail` block exists, send one summary email to `notify`. Never send it to `to`, which may be an automated document inbox.
 
-- Use a distinct subject, such as "invoice2mail: action needed". List each affected account or delivery, a sanitized error, and the command that resolves it. Attach no invoices and include no secrets or portal responses.
+- Use a distinct subject, such as "invoice2mail: action needed". List each affected account or delivery, a sanitized error, and the command that resolves it. For mail that the configuration no longer permits, this is an interactive `invoice2mail send`. Attach no invoices and include no secrets or portal responses.
 - Send the message directly after both phases. Do not record it in the outbox or retry it. A persistent problem produces one message per scheduled run until it is resolved.
 - If the notification cannot be sent, for example because the keyring is locked or SMTP itself is failing, log that and keep exit code `1`. These failures remain visible only in the diagnostics.
 - If the invoice history cannot be opened, send a fixed text. After an interrupt, or if state can no longer be recorded reliably, send nothing.

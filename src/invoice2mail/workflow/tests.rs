@@ -5,6 +5,7 @@ use crate::invoice2mail::delivery::tests::{Fixture, Outbox};
 use crate::invoice2mail::download::tests::{Portal, invoice};
 use crate::invoice2mail::mail::Outcome;
 use crate::invoice2mail::state::{Run, Status};
+use crate::prompt::fake::Answers;
 
 const NOTIFY: &str = "To: me@example.com\r\n";
 
@@ -19,6 +20,7 @@ async fn run(f: &Fixture, post: &mut Outbox, unattended: bool) -> Result<RunResu
         items: vec![invoice("2026-08-01", "8")],
         ..Default::default()
     };
+    let user = Answers::new("", "");
     run_with(
         &f.req,
         async |job, history| {
@@ -28,7 +30,7 @@ async fn run(f: &Fixture, post: &mut Outbox, unattended: bool) -> Result<RunResu
             job.process(&mut portal, history).await
         },
         post,
-        unattended,
+        (!unattended).then_some(&user as &dyn Prompt),
         Reporter::new(|_| ()),
     )
     .await
@@ -194,7 +196,7 @@ async fn updates_arrive_in_order_while_the_command_runs() -> Result<()> {
         &f.req,
         async |job, history| job.process(&mut portal, history).await,
         &mut post,
-        true,
+        None,
         reporter,
     )
     .await?;

@@ -149,6 +149,18 @@ async fn transitions_preserve_attempt_history_and_require_the_expected_state() -
     assert_eq!(row.attempts, 3);
     assert!(row.sent_at.is_some());
     assert!(w.reader().outbox(None).await?.is_empty());
+
+    // Discarding needs a queued invoice and changes all of them or none.
+    let other = w.insert(invoice("work", "2", "2.pdf")).await?;
+    assert!(w.discard(&[other, id]).await.is_err());
+    assert_eq!(w.reader().outbox(None).await?.len(), 1);
+    w.transition(id, Event::Resend).await?;
+    w.discard(&[other, id]).await?;
+    let row = w.reader().get(id).await?;
+    assert_eq!(row.mail_status, Status::Disabled);
+    assert!(row.recipient.is_none() && row.sent_at.is_some());
+    assert_eq!(row.attempts, 3);
+    assert!(w.transition(id, Event::Retry).await.is_err());
     Ok(())
 }
 
