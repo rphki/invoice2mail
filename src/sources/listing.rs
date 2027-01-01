@@ -15,7 +15,16 @@ pub struct Listing {
 }
 
 impl Listing {
-    pub fn report(self, account: &str) -> Vec<Invoice> {
+    #[cfg(test)]
+    pub(crate) fn fixture(invoices: Vec<Invoice>) -> Self {
+        Self {
+            invoices,
+            issues: Vec::new(),
+        }
+    }
+
+    pub fn report(self, account: &str) -> (Vec<Invoice>, usize) {
+        let count = self.issues.len();
         for issue in self.issues {
             match issue {
                 Issue::Missing(date) => {
@@ -26,7 +35,7 @@ impl Listing {
                 ),
             }
         }
-        self.invoices
+        (self.invoices, count)
     }
 }
 

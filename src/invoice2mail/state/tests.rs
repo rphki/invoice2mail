@@ -242,7 +242,9 @@ async fn legacy_database_is_never_migrated() -> Result<()> {
         .filename(&f.db)
         .create_if_missing(true);
     let mut db = SqliteConnection::connect_with(&options).await?;
-    sqlx::migrate!("./migrations").run(&mut db).await?;
+    sqlx::query("CREATE TABLE uploaded_invoices (source_id TEXT, external_id TEXT)")
+        .execute(&mut db)
+        .await?;
     db.close().await?;
     let before = fs::read(&f.db)?;
     assert!(Reader::open(&f.db).await.is_err());

@@ -24,7 +24,8 @@ pub struct Writer {
     _lock: File,
 }
 
-#[derive(sqlx::Type, Debug, PartialEq, Eq)]
+#[derive(sqlx::Type, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
 #[sqlx(rename_all = "lowercase")]
 pub enum Status {
     Disabled,
@@ -35,6 +36,13 @@ pub enum Status {
 }
 
 #[derive(sqlx::FromRow)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "The full row includes fields used by the upcoming mail delivery commands"
+    )
+)]
 pub struct Invoice {
     pub id: i64,
     pub account: String,
@@ -91,6 +99,10 @@ async fn inspect(db: &mut SqliteConnection) -> Result<bool> {
 
 impl Reader {
     pub async fn open(path: &Path) -> Result<Self> {
+        ensure!(
+            path.try_exists()?,
+            "Missing state database. Run download for a new archive or restore the matching database."
+        );
         let options = SqliteConnectOptions::new().filename(path).read_only(true);
         let mut db = SqliteConnection::connect_with(&options).await?;
         ensure!(inspect(&mut db).await?, "Missing invoice2mail schema");
@@ -134,6 +146,15 @@ impl Reader {
         .bind(external_id)
         .fetch_optional(&mut self.db)
         .await?)
+    }
+
+    pub async fn owns_path(&mut self, path: &str) -> Result<bool> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM invoices WHERE relative_path=?)")
+                .bind(path)
+                .fetch_one(&mut self.db)
+                .await?,
+        )
     }
 
     pub async fn totals(&mut self, account: Option<&str>) -> Result<Vec<Totals>> {
@@ -290,6 +311,7 @@ pub enum Delivery<'a> {
 }
 
 // Only fixed diagnostics cross the persistence boundary.
+#[cfg(test)] // Enabled for SMTP delivery in IM-0008.
 pub enum Event {
     ArchiveMismatch,
     Start,
@@ -340,6 +362,7 @@ impl Writer {
         Ok(row.last_insert_rowid())
     }
 
+    #[cfg(test)]
     pub async fn transition(&mut self, id: i64, event: Event) -> Result<()> {
         use Status::*;
         let (from, to, error) = match event {

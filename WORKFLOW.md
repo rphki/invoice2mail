@@ -63,3 +63,9 @@ Intended state, to be set by the maintainer:
 - Head branches are deleted after a merge.
 - Private vulnerability reporting, Dependabot alerts, Dependabot security updates, secret scanning and push protection are on.
 - CodeQL runs from `codeql.yml`; the default setup stays off, the two exclude each other.
+
+## CLI and packaging
+
+Build with `cargo build --locked`. Check `target/debug/invoice2mail --help` and `--version` without portal access. Even a download preview contacts the portal.
+
+The release workflow packages `invoice2mail` (Windows adds `.exe`) with the example configuration, README and license. The package rename keeps version 0.2.0, so the version check skips release builds on that merge.

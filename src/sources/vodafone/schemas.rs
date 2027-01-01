@@ -52,6 +52,5 @@ pub struct InvoiceDocumentRef {
 
 #[derive(Deserialize)]
 pub struct InvoiceDocumentResponse {
-    pub mime: String,
     pub data: String,
 }

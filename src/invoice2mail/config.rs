@@ -62,6 +62,7 @@ pub enum Encryption {
 pub struct Mail {
     pub host: String,
     pub port: u16,
+    #[cfg_attr(not(test), expect(dead_code, reason = "Used for SMTP in IM-0008"))]
     pub encryption: Encryption,
     pub username: String,
     pub from: String,

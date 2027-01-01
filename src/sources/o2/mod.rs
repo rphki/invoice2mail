@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use secrecy::SecretString;
 use serde::de::DeserializeOwned;
 
-use super::{Candidates, Invoice, InvoiceContent, Listing, Login, Source, SourceError, SourceKind};
+use super::{Candidates, Invoice, Listing, Login, Source, SourceError, SourceKind};
 
 mod auth;
 mod callbacks;
@@ -27,7 +27,6 @@ struct DocumentRef {
 }
 
 pub struct O2Source {
-    instance_name: String,
     http: reqwest::Client,
     subscription_ids: Vec<u64>,
     document_refs: HashMap<String, DocumentRef>,
@@ -36,10 +35,7 @@ pub struct O2Source {
 impl O2Source {
     pub const KIND: SourceKind = SourceKind::O2;
 
-    pub async fn connect(
-        instance_name: &str,
-        login: Login<'_>,
-    ) -> Result<(Self, Option<SecretString>), SourceError> {
+    pub async fn connect(login: Login<'_>) -> Result<(Self, Option<SecretString>), SourceError> {
         let jar = Arc::new(auth::SessionCookies::default());
         let http = crate::http::client_builder()
             .cookie_provider(jar.clone())
@@ -51,7 +47,6 @@ impl O2Source {
 
         Ok((
             Self {
-                instance_name: instance_name.to_string(),
                 http,
                 subscription_ids,
                 document_refs: HashMap::new(),
@@ -59,19 +54,6 @@ impl O2Source {
             updated,
         ))
     }
-}
-
-fn sanitize_filename(value: &str) -> String {
-    value
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
 
 fn collect(
@@ -98,14 +80,6 @@ fn collect(
 
 #[async_trait]
 impl Source for O2Source {
-    fn kind(&self) -> SourceKind {
-        Self::KIND
-    }
-
-    fn instance_name(&self) -> &str {
-        &self.instance_name
-    }
-
     async fn list_invoices(&mut self, since: Option<NaiveDate>) -> Result<Listing, SourceError> {
         self.document_refs.clear();
         let mut candidates = Candidates::new(since);
@@ -120,7 +94,7 @@ impl Source for O2Source {
         Ok(candidates.finish(&mut self.document_refs))
     }
 
-    async fn download_invoice(&mut self, invoice: &Invoice) -> Result<InvoiceContent, SourceError> {
+    async fn download_invoice(&mut self, invoice: &Invoice) -> Result<Vec<u8>, SourceError> {
         let reference = self
             .document_refs
             .get(&invoice.external_id)
@@ -134,11 +108,7 @@ impl Source for O2Source {
         )
         .await?;
 
-        Ok(InvoiceContent {
-            bytes,
-            filename: format!("o2-{}.pdf", sanitize_filename(&invoice.invoice_number)),
-            content_type: "application/pdf".to_string(),
-        })
+        Ok(bytes)
     }
 }
 
@@ -197,20 +167,5 @@ mod tests {
         assert_eq!(listing.invoices[0].external_id, "02");
         assert_eq!(lookup.len(), 1);
         assert_eq!(lookup["02"].subscription_id, 10);
-    }
-
-    #[test]
-    fn keeps_alphanumeric_and_allowed_punctuation() {
-        assert_eq!(sanitize_filename("abc-123.def_ghi"), "abc-123.def_ghi");
-    }
-
-    #[test]
-    fn replaces_path_separators_and_spaces() {
-        assert_eq!(sanitize_filename("a/b\\c d"), "a_b_c_d");
-    }
-
-    #[test]
-    fn preserves_unicode_letters() {
-        assert_eq!(sanitize_filename("café"), "café");
     }
 }

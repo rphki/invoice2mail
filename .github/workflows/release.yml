@@ -24,7 +24,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # Name of the program in Cargo.toml. Change it together with the package name.
-  BINARY: papermill
+  BINARY: invoice2mail
 
 jobs:
   # Decides whether this run prepares a release. A merge only does if it changed the version.
@@ -134,7 +134,7 @@ jobs:
           OUTPUT: target/${{ matrix.target }}/release
         run: |
           mkdir -p dist "$NAME"
-          cp LICENSE README.md "$NAME/"
+          cp LICENSE README.md config.example.toml "$NAME/"
           if [ "$RUNNER_OS" = Windows ]; then
             cp "$OUTPUT/$BINARY.exe" "$NAME/"
             7z a "dist/$NAME.zip" "$NAME"

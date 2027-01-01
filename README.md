@@ -1,140 +1,55 @@
 # invoice2mail
 
-> **In development.** invoice2mail is a fork of [Papermill](https://github.com/DASPRiD/papermill). It will download invoices from O2 and Vodafone, archive the PDFs locally and email them to an address you choose. None of that is implemented yet: see [SPEC.md](SPEC.md) for the plan and [AGENTS.md](AGENTS.md) for how to work on it. **Everything below describes the inherited Papermill 0.2.0.**
+Download O2 and Vodafone invoices and archive the original PDFs on Linux, macOS or Windows. This fork of [Papermill](https://github.com/DASPRiD/papermill) is being rewritten. **Email delivery is still in development.** Mail-enabled accounts queue invoices locally.
 
-# Papermill
+## Get started
 
-A CLI that pulls invoices from web portals and files them into Paperless-ngx, a local directory,
-or both. Built to grow: each portal is a `Source` implementation behind a small trait, registered
-through one macro line.
+Build with `cargo build --locked --release` and use the executable in `target/release`. Run `invoice2mail --help` for the available commands.
 
-Runs from cron or interactively. Tracks each `(source, sink, invoice)` tuple in a local SQLite
-database, so reruns only fetch what's new and adding a new sink later backfills cleanly.
+Create a private configuration file using [config.example.toml](config.example.toml). For a local-only archive, start with the following and replace the example username and start date.
 
-## Supported portals
+```toml
+since = "2026-01-01"
+state = "state.db"
 
-- `vodafone`: Vodafone Germany
-- `o2`: Telefónica O2 Germany
+[archive]
+directory = "~/Invoices"
 
-See [Extending](#extending) for adding your own.
+[[accounts]]
+name = "o2-personal"
+provider = "o2"
+username = "user@example.com"
+send_mail = false
+```
 
-## Supported destinations (sinks)
-
-- **Paperless-ngx**: uploads to a Paperless instance with per-source correspondent, document type,
-  and tag mapping.
-- **Filesystem**: writes the PDF to a directory with a configurable filename template (`{date}`,
-  `{number}`, `{source}` tokens, optional per-year subdirectories).
-
-Sources and sinks are both *instanced*. You can run two Paperless servers, an O2 account alongside
-a Vodafone account, and route each source to any subset of sinks.
-
-## Quick start
-
-Grab a prebuilt binary for Linux, macOS, or Windows from the
-[latest release](https://github.com/DASPRiD/papermill/releases/latest), or build from source with
-`cargo install --path .`.
+Choose a stable account name and a new, empty archive on a local filesystem with hard links. Keep the database and archive together in backups. Papermill configurations, databases, keyring entries and sink bindings are separate. There is no automatic migration.
 
 ```sh
-papermill setup
-papermill transfer --all
+invoice2mail --config config.toml download --dry-run
+invoice2mail --config config.toml download
+invoice2mail --config config.toml status
+invoice2mail --config config.toml status --list
+invoice2mail --config config.toml outbox
 ```
 
-The wizard walks you through adding at least one source, one sink, and a binding between them.
+Add `--account o2-personal` to restrict any command to one configured account. Run downloads interactively first. Passwords belong in the OS keyring. O2 may require SMS verification. Linux requires a Secret Service session, macOS uses Keychain and Windows uses Credential Manager.
 
-## Setup wizard
+A preview signs in and lists invoices. It skips PDF downloads, database changes and credential writes. With no database it assumes empty history. A regular download checks every invoice from the inclusive start date, including late arrivals. It skips known invoices and reports missing PDFs. Restore missing files from backup. Never discard the database to force another download.
 
-`papermill setup` is the only configuration entry point. From it you can:
+## Local state
 
-- Add, rename, delete sources (one source = one telco account).
-- Add, rename, delete sinks (one Paperless server or one filesystem root).
-- Bind sources to sinks. A binding holds destination-specific metadata: correspondent / document
-  type / tags for Paperless, subdirectory / template for filesystem.
+Without overrides, configuration and state use the following paths. Linux respects XDG settings. Relative paths in TOML start at the configuration file's directory. Set top-level `state` explicitly to isolate a custom configuration.
 
-Credentials live in the OS keyring, not in the config file. The wizard verifies them against the
-live portal before saving.
+| Platform | Configuration | Database |
+|---|---|---|
+| Linux | `~/.config/invoice2mail/config.toml` | `~/.local/share/invoice2mail/state.db` |
+| macOS | `~/Library/Application Support/invoice2mail/config.toml` | `~/Library/Application Support/invoice2mail/state.db` |
+| Windows | `%APPDATA%\invoice2mail\config.toml` | `%LOCALAPPDATA%\invoice2mail\state.db` |
 
-## Daily usage
+`status` and `outbox` need an existing database and work without keyring access. Treat output as private. A verified PDF found without a database row in an existing archive is registered as `uncertain` for mail-enabled accounts. It needs review before delivery. A missing database with a populated archive blocks initialization.
 
-```sh
-# Transfer new invoices from one source instance
-papermill transfer my-vodafone
+Exit codes are 0 for success, 1 for operational errors or outstanding deliveries in scope and 2 for invalid input. A successful download can leave pending deliveries.
 
-# Transfer from every configured source
-papermill transfer --all
+See [Architecture](ARCHITECTURE.md) for provider history and storage details, [SPEC.md](SPEC.md) for planned behaviour and [WORKFLOW.md](WORKFLOW.md) for development.
 
-# Transfer from every Vodafone instance only
-papermill transfer --kind vodafone
-
-# Show what would happen without uploading
-papermill transfer --all --dry-run
-
-# Record invoices as already-transferred without uploading
-# (for backfilling state when importing an existing archive)
-papermill mark my-o2 --until 2026-01-01
-```
-
-Ctrl-C interrupts cleanly: the in-flight invoice finishes so its Paperless task ID and filesystem
-path get recorded in the state DB before exit.
-
-### Cron
-
-```sh
-RUST_LOG=papermill=warn papermill transfer --all
-```
-
-`tracing` drives per-invoice progress (default INFO); summary lines go to stdout. WARN keeps the
-cron log to one line per source unless something fails.
-
-## How it's wired
-
-```
-Source ──downloads invoice once──┬──▶ Sink A  (e.g. paperless-home)
-                                 ├──▶ Sink B  (e.g. paperless-work)
-                                 └──▶ Sink C  (e.g. filesystem backup)
-```
-
-A **source** lists and downloads invoices from a portal. A **sink** delivers them somewhere.
-A **binding** sits between a `(source, sink)` pair and holds the per-destination configuration.
-
-The state database stores one row per `(source, sink, invoice)`, so adding a new sink to an
-existing source delivers only what that new sink hasn't seen yet, instead of re-uploading
-everything.
-
-## Storage
-
-- Config: `$XDG_CONFIG_HOME/papermill/config.toml`
-- State DB: `$XDG_DATA_HOME/papermill/state.db`
-- Secrets: OS keyring (libsecret on Linux, Keychain on macOS, Credential Manager on Windows)
-
-## Extending
-
-Adding a new portal is two pieces of work:
-
-1. Implement the `Source` trait (`src/sources/mod.rs`). Two async methods: `list_invoices(since)`
-   and `download_invoice(invoice)`.
-2. Register it via the `sources!` macro. The macro generates the dispatch enum, the `name` /
-   `label` / `build` methods, and a compile-time assertion that the source's `KIND` const matches
-   its registration.
-
-For username+password portals, plug `UsernamePasswordSourceWizard` into the source's
-`SourceKind::wizard()` arm. For anything weirder (OAuth, MFA, JavaScript challenges), write a
-`SourceWizard` impl.
-
-For portal changes, check [upstream Papermill](https://github.com/DASPRiD/papermill) first.
-The [architecture notes](ARCHITECTURE.md#why-we-retired-the-trace-tool) explain why this fork
-removed the optional Chromium recorder and where its source history lives.
-
-## Development
-
-```sh
-cargo build
-cargo test
-cargo clippy
-```
-
-State DB schema changes go in `migrations/`. `sqlx` tracks applied migrations and runs new ones at
-startup.
-
-## License
-
-BSD 2-Clause. See [LICENSE](LICENSE).
+Licensed under the [BSD 2-Clause License](LICENSE).

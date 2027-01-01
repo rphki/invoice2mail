@@ -13,13 +13,11 @@ use crate::credentials::UsernamePasswordCredentials;
 mod listing;
 mod o2;
 mod vodafone;
-pub mod wizard;
 
 use listing::Candidates;
 pub use listing::Listing;
 pub use o2::O2Source;
 pub use vodafone::VodafoneSource;
-pub use wizard::{SourceWizard, UsernamePasswordSourceWizard};
 
 macro_rules! sources {
     ($($variant:ident($ty:ty, $name:literal, $label:literal)),* $(,)?) => {
@@ -43,12 +41,12 @@ macro_rules! sources {
 
             pub async fn build(
                 &self,
-                instance_name: &str,
+
                 login: Login<'_>,
             ) -> Result<(Box<dyn Source>, Option<SecretString>), SourceError> {
                 match self {
                     $(Self::$variant => {
-                        let (source, device) = <$ty>::connect(instance_name, login).await?;
+                        let (source, device) = <$ty>::connect(login).await?;
                         Ok((Box::new(source), device))
                     },)*
                 }
@@ -96,14 +94,6 @@ sources! {
     O2(O2Source, "o2", "Telefónica O2"),
 }
 
-impl SourceKind {
-    pub fn wizard(&self) -> Box<dyn SourceWizard> {
-        match self {
-            Self::Vodafone | Self::O2 => Box::new(UsernamePasswordSourceWizard::new(*self)),
-        }
-    }
-}
-
 pub struct Login<'a> {
     pub credentials: &'a UsernamePasswordCredentials,
     pub device: Option<&'a SecretString>,
@@ -144,19 +134,10 @@ pub struct Invoice {
     pub issued_on: NaiveDate,
 }
 
-#[derive(Debug, Clone)]
-pub struct InvoiceContent {
-    pub bytes: Vec<u8>,
-    pub filename: String,
-    pub content_type: String,
-}
-
 #[async_trait]
 pub trait Source: Send {
-    fn kind(&self) -> SourceKind;
-    fn instance_name(&self) -> &str;
     async fn list_invoices(&mut self, since: Option<NaiveDate>) -> Result<Listing, SourceError>;
-    async fn download_invoice(&mut self, invoice: &Invoice) -> Result<InvoiceContent, SourceError>;
+    async fn download_invoice(&mut self, invoice: &Invoice) -> Result<Vec<u8>, SourceError>;
 }
 
 #[cfg(test)]
