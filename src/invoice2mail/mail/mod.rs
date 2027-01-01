@@ -34,6 +34,27 @@ pub trait Post {
     async fn close(&mut self) {}
 }
 
+// Without a [mail] section every delivery is blocked before this is reached.
+impl<P: Post> Post for Option<P> {
+    async fn ready(&mut self) -> Result<usize> {
+        self.as_mut()
+            .context("Missing [mail] section")?
+            .ready()
+            .await
+    }
+    async fn submit(&mut self, message: &Encoded) -> Outcome {
+        match self {
+            Some(post) => post.submit(message).await,
+            None => Outcome::Unknown,
+        }
+    }
+    async fn close(&mut self) {
+        if let Some(post) = self {
+            post.close().await;
+        }
+    }
+}
+
 /// A complete message. Size checks and submission use the same bytes.
 pub struct Encoded {
     envelope: lettre::address::Envelope,

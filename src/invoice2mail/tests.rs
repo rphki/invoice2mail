@@ -155,16 +155,12 @@ fn archive_only_file_is_read_only_and_test_mail_requires_mail() {
 
 #[test]
 fn active_commands_require_an_explicit_supported_action_before_loading_config() {
-    for command in [None, Some("run"), Some("send")] {
+    for command in [None, Some("run")] {
         let args = ["invoice2mail", "--config", "missing.toml"]
             .into_iter()
             .chain(command);
         let error = Request::parse(args).err().unwrap();
         assert_eq!(error.exit_code(), 2);
-        assert!(
-            error
-                .to_string()
-                .contains("download, status, outbox or test-mail")
-        );
+        assert!(error.to_string().contains("download or send"));
     }
 }

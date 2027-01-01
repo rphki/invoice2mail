@@ -6,10 +6,19 @@ use chrono::NaiveDate;
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
 use super::*;
-use crate::invoice2mail::{Command, state::Status};
+use crate::invoice2mail::mail::Mailer;
+use crate::invoice2mail::state::{Reader, Status, Writer};
+use crate::invoice2mail::{Command, workflow};
 use crate::sources::Listing;
 
 const PDF: &[u8] = b"%PDF-1.7\nfixture\n%%EOF";
+
+async fn run_with(
+    req: &Request,
+    visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
+) -> Result<bool> {
+    workflow::run_with(req, visit, &mut None::<Mailer>).await
+}
 
 struct Fixture(PathBuf);
 impl Fixture {

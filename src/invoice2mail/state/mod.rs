@@ -24,6 +24,21 @@ pub struct Writer {
     _lock: File,
 }
 
+/// The invoice history for one command. Both phases of a run share it.
+pub enum History {
+    Preview(Option<Reader>),
+    Write(Writer),
+}
+
+impl History {
+    pub fn reader(&mut self) -> Option<&mut Reader> {
+        match self {
+            Self::Preview(reader) => reader.as_mut(),
+            Self::Write(writer) => Some(writer.reader()),
+        }
+    }
+}
+
 #[derive(sqlx::Type, Debug, PartialEq, Eq, strum::Display)]
 #[strum(serialize_all = "lowercase")]
 #[sqlx(rename_all = "lowercase")]
@@ -40,7 +55,7 @@ pub enum Status {
     not(test),
     expect(
         dead_code,
-        reason = "The full row includes fields used by the upcoming mail delivery commands"
+        reason = "The full row includes fields that only the tests read"
     )
 )]
 pub struct Invoice {
@@ -97,12 +112,17 @@ async fn inspect(db: &mut SqliteConnection) -> Result<bool> {
     Ok(invoices)
 }
 
+fn require(path: &Path) -> Result<()> {
+    ensure!(
+        path.try_exists()?,
+        "Missing state database. Run download for a new archive or restore the matching database."
+    );
+    Ok(())
+}
+
 impl Reader {
     pub async fn open(path: &Path) -> Result<Self> {
-        ensure!(
-            path.try_exists()?,
-            "Missing state database. Run download for a new archive or restore the matching database."
-        );
+        require(path)?;
         let options = SqliteConnectOptions::new().filename(path).read_only(true);
         let mut db = SqliteConnection::connect_with(&options).await?;
         ensure!(inspect(&mut db).await?, "Missing invoice2mail schema");
@@ -146,6 +166,14 @@ impl Reader {
         .bind(external_id)
         .fetch_optional(&mut self.db)
         .await?)
+    }
+
+    pub async fn get(&mut self, id: i64) -> Result<Invoice> {
+        sqlx::query_as("SELECT * FROM invoices WHERE id=?")
+            .bind(id)
+            .fetch_optional(&mut self.db)
+            .await?
+            .with_context(|| format!("No invoice with ID {id}"))
     }
 
     pub async fn owns_path(&mut self, path: &str) -> Result<bool> {
@@ -232,6 +260,12 @@ impl Writer {
         &mut self.reader
     }
 
+    /// Opens an existing history and never initializes a new one.
+    pub async fn existing(path: &Path, archive: &Path) -> Result<Self> {
+        require(path)?;
+        Self::open(path, archive).await
+    }
+
     pub async fn open(path: &Path, archive: &Path) -> Result<Self> {
         let parent = path.parent().context("Missing database directory")?;
         let mut dirs = fs::DirBuilder::new();
@@ -310,13 +344,15 @@ pub enum Delivery<'a> {
     Recovered(&'a str),
 }
 
-// Only fixed diagnostics cross the persistence boundary.
-#[cfg(test)] // Enabled for SMTP delivery in IM-0008.
-pub enum Event {
-    ArchiveMismatch,
+// Only sanitized diagnostics cross the persistence boundary. Never pass a
+// server reply or message content.
+pub enum Event<'a> {
+    /// Nothing was submitted. This does not count as an attempt.
+    Blocked(&'a str),
     Start,
     Accepted,
-    Rejected,
+    /// The explicit SMTP reply code.
+    Rejected(u16),
     UnknownOutcome,
     ConfirmSent,
     Retry,
@@ -362,14 +398,17 @@ impl Writer {
         Ok(row.last_insert_rowid())
     }
 
-    #[cfg(test)]
-    pub async fn transition(&mut self, id: i64, event: Event) -> Result<()> {
+    pub async fn transition(&mut self, id: i64, event: Event<'_>) -> Result<()> {
         use Status::*;
+        let rejection;
         let (from, to, error) = match event {
-            Event::ArchiveMismatch => (Pending, Pending, Some("Archive file missing or changed")),
+            Event::Blocked(reason) => (Pending, Pending, Some(reason)),
             Event::Start => (Pending, Sending, None),
             Event::Accepted => (Sending, Sent, None),
-            Event::Rejected => (Sending, Pending, Some("Delivery rejected")),
+            Event::Rejected(code) => {
+                rejection = format!("Delivery rejected (SMTP {code})");
+                (Sending, Pending, Some(rejection.as_str()))
+            }
             Event::UnknownOutcome => (Sending, Uncertain, Some("Delivery outcome unknown")),
             Event::ConfirmSent => (Uncertain, Sent, None),
             Event::Retry => (Uncertain, Pending, None),

@@ -6,23 +6,15 @@ use anyhow::{Context, Result};
 use super::Request;
 use super::archive::{self, Publication};
 use super::config::Account;
-use super::state::{ArchiveRecord, Delivery, Reader, Writer};
+use super::state::{ArchiveRecord, Delivery, History};
 use crate::credentials::{self, Mode};
 use crate::shutdown;
 use crate::sources::{Invoice, Source, SourceError};
 
-enum History {
-    Preview(Option<Reader>),
-    Write(Writer),
-}
-
-impl History {
-    fn reader(&mut self) -> Option<&mut Reader> {
-        match self {
-            Self::Preview(reader) => reader.as_mut(),
-            Self::Write(writer) => Some(writer.reader()),
-        }
-    }
+/// A failure to report for one account.
+pub struct Problem {
+    pub account: String,
+    pub reason: String,
 }
 
 #[derive(Default)]
@@ -31,12 +23,12 @@ struct Progress {
     new: usize,
     recovered: usize,
     queued: usize,
-    errors: usize,
+    problems: Vec<Problem>,
     // A session retry repeats the listing. Do not retry completed or failed items.
     processed: HashSet<String>,
 }
 
-struct Download<'a> {
+pub struct Download<'a> {
     account: &'a Account,
     root: &'a Path,
     recipient: Option<&'a str>,
@@ -44,9 +36,13 @@ struct Download<'a> {
 }
 
 impl Download<'_> {
-    fn problem(&mut self, reason: &str) {
-        self.progress.errors += 1;
-        eprintln!("[{}] {reason}", self.account.name);
+    fn problem(&mut self, reason: impl Into<String>) {
+        let problem = Problem {
+            account: self.account.name.clone(),
+            reason: reason.into(),
+        };
+        eprintln!("[{}] {}", problem.account, problem.reason);
+        self.progress.problems.push(problem);
     }
 
     // Only portal errors can prompt a session retry. A state error is returned
@@ -57,8 +53,10 @@ impl Download<'_> {
         history: &mut History,
     ) -> Result<Result<()>, SourceError> {
         let listing = source.list_invoices(Some(self.account.since)).await?;
-        let (mut invoices, issues) = listing.report(&self.account.name);
-        self.progress.errors += issues;
+        let (mut invoices, issues) = listing.into_parts();
+        for issue in issues {
+            self.problem(issue);
+        }
         invoices.sort_by(|a, b| {
             (a.issued_on, &a.invoice_number).cmp(&(b.issued_on, &b.invoice_number))
         });
@@ -184,34 +182,33 @@ impl From<anyhow::Error> for Failure {
     }
 }
 
-pub(super) async fn run(req: &Request) -> Result<bool> {
-    run_with(req, async |download, history| {
-        let account = download.account;
-        let login = credentials::Account {
-            kind: account.provider,
-            name: &account.name,
-            username: &account.username,
-        };
-        login
-            .run(Mode::for_run(req.dry_run), async |mut source| {
-                download.process(source.as_mut(), history).await
-            })
-            .await
-    })
-    .await
+pub(super) async fn portal(
+    dry_run: bool,
+    download: &mut Download<'_>,
+    history: &mut History,
+) -> Result<Result<()>, SourceError> {
+    let account = download.account;
+    let login = credentials::Account {
+        kind: account.provider,
+        name: &account.name,
+        username: &account.username,
+    };
+    login
+        .run(Mode::for_run(dry_run), async |mut source| {
+            download.process(source.as_mut(), history).await
+        })
+        .await
 }
 
-async fn run_with(
+/// Visits every selected account. An error means that the state can no longer
+/// be trusted and that no further external action may follow.
+pub(super) async fn run(
     req: &Request,
+    history: &mut History,
     mut visit: impl AsyncFnMut(&mut Download<'_>, &mut History) -> Result<Result<()>, SourceError>,
-) -> Result<bool> {
+) -> Result<Vec<Problem>> {
     let config = &req.config;
-    let mut history = if req.dry_run {
-        History::Preview(Reader::preview(&config.state).await?)
-    } else {
-        History::Write(Writer::open(&config.state, &config.archive).await?)
-    };
-    let mut errors = 0;
+    let mut problems = Vec::new();
     let mut count = 0;
     for account in config
         .accounts
@@ -232,11 +229,11 @@ async fn run_with(
             recipient,
             progress: Progress::default(),
         };
-        match visit(&mut download, &mut history).await {
+        match visit(&mut download, history).await {
             Ok(result) => {
                 result.context("Cannot reliably update invoice state. Download stopped.")?
             }
-            Err(e) => download.problem(&e.to_string()),
+            Err(e) => download.problem(e.to_string()),
         }
         let p = download.progress;
         let label = if req.dry_run { "planned" } else { "archived" };
@@ -248,21 +245,13 @@ async fn run_with(
             p.known,
             p.recovered,
             p.queued,
-            p.errors
+            p.problems.len()
         );
-        errors += p.errors;
+        problems.extend(p.problems);
         count += 1;
     }
-    let mut uncertain = 0;
-    if let Some(reader) = history.reader() {
-        for row in reader.totals(req.account.as_deref()).await? {
-            uncertain += row.uncertain;
-        }
-    }
-    println!(
-        "Total: {count} accounts, {errors} errors, {uncertain} uncertain deliveries. No mail sent."
-    );
-    Ok(errors == 0 && uncertain == 0 && !shutdown::is_shutting_down())
+    println!("Downloads: {count} accounts, {} errors", problems.len());
+    Ok(problems)
 }
 
 #[cfg(test)]

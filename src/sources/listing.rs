@@ -23,19 +23,15 @@ impl Listing {
         }
     }
 
-    pub fn report(self, account: &str) -> (Vec<Invoice>, usize) {
-        let count = self.issues.len();
-        for issue in self.issues {
-            match issue {
-                Issue::Missing(date) => {
-                    eprintln!("[{account}] invoice dated {date} has no usable document")
-                }
-                Issue::Conflict(date) => eprintln!(
-                    "[{account}] conflicting document references for invoice dated {date}, skipping it"
-                ),
+    pub fn into_parts(self) -> (Vec<Invoice>, Vec<String>) {
+        let describe = |issue| match issue {
+            Issue::Missing(date) => format!("Invoice dated {date} has no usable document"),
+            Issue::Conflict(date) => {
+                format!("Conflicting document references for invoice dated {date}, skipping it")
             }
-        }
-        (self.invoices, count)
+        };
+        let issues = self.issues.into_iter().map(describe).collect();
+        (self.invoices, issues)
     }
 }
 
