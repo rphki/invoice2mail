@@ -1,0 +1,25 @@
+[package]
+name = "invoice2mail-app"
+version = "0.3.0"
+edition = "2024"
+license = "BSD-2-Clause"
+description = "Desktop app for invoice2mail"
+default-run = "Invoice2mail"
+
+[[bin]]
+name = "Invoice2mail"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tokio = { version = "1.52", features = ["io-util", "process", "sync", "macros", "rt-multi-thread"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }

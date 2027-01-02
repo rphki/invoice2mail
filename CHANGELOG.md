@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Desktop app for Linux, macOS and Windows: overview, invoices, history, setup, settings, help and About window. It starts the bundled command line program. The signed Mac test is still open.
+
 ### Fixed
 
 - Build the Linux ARM64 release program. GCC outline atomics in vendored libdbus left the musl link without `__aarch64_ldadd4_sync`.

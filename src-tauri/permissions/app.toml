@@ -1,0 +1,79 @@
+[[permission]]
+identifier = "allow-cli-start"
+description = "Start an allowed command of the bundled program"
+commands.allow = ["cli_start"]
+
+[[permission]]
+identifier = "allow-cli-answer"
+description = "Answer a question of the running command"
+commands.allow = ["cli_answer"]
+
+[[permission]]
+identifier = "allow-cli-cancel"
+description = "Cancel the running command"
+commands.allow = ["cli_cancel"]
+
+[[permission]]
+identifier = "allow-cli-busy"
+description = "See whether a command is running"
+commands.allow = ["cli_busy"]
+
+[[permission]]
+identifier = "allow-state-locked"
+description = "See whether another run holds the database lock"
+commands.allow = ["state_locked"]
+
+[[permission]]
+identifier = "allow-pick-folder"
+description = "Open the folder dialog"
+commands.allow = ["pick_folder"]
+
+[[permission]]
+identifier = "allow-open-path"
+description = "Open a listed file"
+commands.allow = ["open_path"]
+
+[[permission]]
+identifier = "allow-show-in-folder"
+description = "Show a listed file in the file manager"
+commands.allow = ["show_in_folder"]
+
+[[permission]]
+identifier = "allow-open-url"
+description = "Open a web link"
+commands.allow = ["open_url"]
+
+[[permission]]
+identifier = "allow-schedule-read"
+description = "Read the daily schedule"
+commands.allow = ["schedule_read"]
+
+[[permission]]
+identifier = "allow-schedule-enable"
+description = "Turn the daily schedule on"
+commands.allow = ["schedule_enable"]
+
+[[permission]]
+identifier = "allow-schedule-disable"
+description = "Turn the daily schedule off"
+commands.allow = ["schedule_disable"]
+
+[[permission]]
+identifier = "allow-schedule-start"
+description = "Start one run through the schedule"
+commands.allow = ["schedule_start"]
+
+[[permission]]
+identifier = "allow-log-path"
+description = "Show the path of the log file"
+commands.allow = ["log_path"]
+
+[[permission]]
+identifier = "allow-read-log"
+description = "Read the log file"
+commands.allow = ["read_log"]
+
+[[permission]]
+identifier = "allow-system-language"
+description = "Read the system language"
+commands.allow = ["system_language"]

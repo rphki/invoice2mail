@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-02
 ---
 

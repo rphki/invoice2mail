@@ -1,2 +1,7 @@
 /target
 /.idea/
+/app/node_modules
+/app/dist
+/src-tauri/target
+/src-tauri/binaries
+/src-tauri/gen

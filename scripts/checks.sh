@@ -20,13 +20,13 @@ changed_files() {
   git diff --name-only --no-renames "$base" HEAD
 }
 
-rust=false deny=false workflows=false scripts=false
+rust=false deny=false workflows=false scripts=false frontend=false
 if [ "$mode" = changes ] && ! base=$(git merge-base origin/main HEAD 2> /dev/null); then
   echo "No common commit with origin/main: running all checks."
   mode=all
 fi
 if [ "$mode" = all ]; then
-  rust=true deny=true workflows=true scripts=true
+  rust=true deny=true workflows=true scripts=true frontend=true
 else
   files=$(changed_files)
   while IFS= read -r file; do
@@ -36,6 +36,7 @@ else
       scripts/* | .githooks/*) scripts=true ;;
       deny.toml) deny=true ;;
       Cargo.toml | Cargo.lock) rust=true deny=true ;;
+      app/* | src-tauri/*) frontend=true rust=true ;;
       *) rust=true ;;
     esac
   done <<< "$files"
@@ -67,8 +68,26 @@ if $rust; then
   check clippy cargo clippy --quiet --all-targets --locked -- -D warnings
   if [ "$mode" != commit ]; then check tests cargo test --quiet --all-targets --locked; fi
 fi
+if $frontend; then
+  if [ -d app/node_modules ]; then
+    check frontend-lint npm --prefix app run lint
+    if [ "$mode" != commit ]; then
+      check frontend-test npm --prefix app test
+      check frontend-build npm --prefix app run build
+    fi
+  else
+    unavailable="$unavailable frontend"
+  fi
+  if [ "$mode" != commit ]; then
+    check app-clippy cargo clippy --quiet --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+    check app-tests cargo test --quiet --manifest-path src-tauri/Cargo.toml --all-targets --locked
+  fi
+fi
 if $deny && [ "$mode" != commit ]; then
   if command -v cargo-deny > /dev/null; then check cargo-deny cargo deny check; else unavailable="$unavailable cargo-deny"; fi
+fi
+if $frontend && [ "$mode" != commit ]; then
+  if [ -d app/node_modules ]; then check npm-audit npm --prefix app audit --omit=dev; else unavailable="$unavailable npm-audit"; fi
 fi
 
 echo "Local checks: passed:${passed:- none} | failed:${failed:- none} | unavailable:${unavailable:- none}"

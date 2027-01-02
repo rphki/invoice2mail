@@ -1,9 +1,13 @@
 ---
-status: proposed
+status: accepted
 updated: 2027-01-02
 ---
 
 # IM-0020: Help, installers and signing
+
+## Progress
+
+Help and the About window are in the app. Installers, signing and the first release of the app are still open.
 
 - **Type:** Feature
 - **Previous step:** [IM-0019](IM-0019-app-schedule.md)
