@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, anyhow, bail};
+use anyhow::{Context, bail};
 #[cfg(target_os = "macos")]
 use apple_native_keyring_store::keychain::Store as PlatformStore;
 #[cfg(target_os = "linux")]
@@ -13,10 +13,16 @@ use sha2::{Digest, Sha256};
 #[cfg(target_os = "windows")]
 use windows_native_keyring_store::Store as PlatformStore;
 
+use crate::reason::{Code, Reason};
+
 const LIMIT: Duration = Duration::from_secs(30);
 const UNLOCK: &str =
     "Keyring unavailable. Unlock the OS keyring in your desktop session and retry.";
 static TIMED_OUT: AtomicBool = AtomicBool::new(false);
+
+fn unavailable(text: impl Into<String>) -> anyhow::Error {
+    Reason::new(Code::KeyringUnavailable, text).into()
+}
 
 // Native calls can wait for an unlock dialog indefinitely. A Tokio blocking task
 // would hold up runtime shutdown even after the receiver timed out.
@@ -26,7 +32,7 @@ fn bounded<T: Send + 'static>(
     operation: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     if stalled.load(Ordering::Acquire) {
-        bail!("{UNLOCK}");
+        bail!(unavailable(UNLOCK));
     }
     let (send, receive) = mpsc::sync_channel(1);
     std::thread::Builder::new()
@@ -39,9 +45,9 @@ fn bounded<T: Send + 'static>(
         Ok(result) => result,
         Err(mpsc::RecvTimeoutError::Timeout) => {
             stalled.store(true, Ordering::Release);
-            bail!("Keyring timed out. {UNLOCK}")
+            bail!(unavailable(format!("Keyring timed out. {UNLOCK}")))
         }
-        Err(_) => bail!("{UNLOCK}"),
+        Err(_) => bail!(unavailable(UNLOCK)),
     }
 }
 
@@ -83,9 +89,9 @@ impl Key {
                     .map(|store| keyring_core::set_default_store(store))
                     .is_ok()
             }) {
-                bail!("{UNLOCK}");
+                bail!(unavailable(UNLOCK));
             }
-            let entry = Entry::new(key.service, &key.account).map_err(|_| anyhow!(UNLOCK))?;
+            let entry = Entry::new(key.service, &key.account).map_err(|_| unavailable(UNLOCK))?;
             action(entry)
         };
         if !unattended {
@@ -113,7 +119,7 @@ impl Store for Native {
         key.access(self.unattended, |entry| match entry.get_password() {
             Ok(value) => Ok(Some(SecretString::from(value))),
             Err(KeyringError::NoEntry) => Ok(None),
-            Err(_) => bail!("{UNLOCK}"),
+            Err(_) => bail!(unavailable(UNLOCK)),
         })
     }
 
@@ -122,7 +128,7 @@ impl Store for Native {
         key.access(self.unattended, move |entry| {
             entry
                 .set_password(value.expose_secret())
-                .map_err(|_| anyhow!(UNLOCK))
+                .map_err(|_| unavailable(UNLOCK))
         })
     }
 }

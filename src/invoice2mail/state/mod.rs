@@ -7,6 +7,7 @@ use sqlx::migrate::Migrator;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, SqliteConnection};
 
+use crate::reason::{Code, Reason};
 use crate::sources::SourceKind;
 
 #[cfg(test)]
@@ -153,7 +154,10 @@ async fn inspect(db: &mut SqliteConnection) -> Result<bool> {
 fn require(path: &Path) -> Result<()> {
     ensure!(
         path.try_exists()?,
-        "Missing state database. Run download for a new archive or restore the matching database."
+        Reason::new(
+            Code::HistoryMissing,
+            "Missing state database. Run download for a new archive or restore the matching database."
+        )
     );
     Ok(())
 }
@@ -339,8 +343,10 @@ impl Writer {
         };
         let lock_path = path.with_added_extension("lock");
         let lock = private_file(&lock_path, false)?;
-        lock.try_lock()
-            .context("Cannot acquire state lock. Another invoice2mail writer may be running.")?;
+        lock.try_lock().context(Reason::new(
+            Code::Busy,
+            "Cannot acquire state lock. Another invoice2mail writer may be running.",
+        ))?;
 
         let fresh = !path.try_exists()?;
         if fresh {

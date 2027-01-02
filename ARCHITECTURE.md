@@ -37,7 +37,7 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 
 ## Results
 
-Commands return data. `run`, `download`, `send` and `resend` also pass every `Update` to a listener while they work, because a run can take minutes. `Reporter` builds the returned `RunResult` from the same updates. `console.rs` prints both and derives the exit code. With `--json`, `json.rs` does the same. It ignores a closed output, so that a run still records what it did. Reasons are sanitized before they enter a result.
+Commands return data. `run`, `download`, `send` and `resend` also pass every `Update` to a listener while they work, because a run can take minutes. `Reporter` builds the returned `RunResult` from the same updates. `console.rs` prints both and derives the exit code. With `--json`, `json.rs` does the same. It ignores a closed output, so that a run still records what it did. Reasons are sanitized before they enter a result. `src/reason.rs` pairs each text with a stable code for the app. A `Reason` can travel inside an `anyhow::Error`; an error without one gets the fallback of the place that reports it.
 
 ## Questions to the user
 

@@ -5,11 +5,13 @@ mod http;
 mod invoice2mail;
 mod keystore;
 mod prompt;
+mod reason;
 mod shutdown;
 mod sources;
 mod tty;
 
 use invoice2mail::{Request, json};
+use reason::{Code, Reason};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -61,7 +63,10 @@ async fn run_json(request: &Request) -> ExitCode {
     json::write(&json::start());
     let (ok, result) = match json::execute(request, None, json::write).await {
         Ok(result) => result,
-        Err(error) => (false, json::failure("failed", &error.to_string())),
+        Err(error) => {
+            let reason = Reason::of(&error, Code::Failed);
+            (false, json::failure(&reason.code.to_string(), &reason.text))
+        }
     };
     json::write(&result);
     if ok {

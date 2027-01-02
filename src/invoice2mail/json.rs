@@ -112,7 +112,7 @@ fn update(update: &Update) -> Value {
 }
 
 fn problem(p: &Problem) -> Value {
-    json!({ "account": p.account, "reason": p.reason })
+    json!({ "account": p.account, "code": p.reason.code.to_string(), "reason": p.reason.text })
 }
 
 fn account(a: &AccountResult) -> Value {
@@ -134,13 +134,14 @@ fn delivery(d: &DeliveryResult) -> Value {
 fn delivery_outcome(outcome: &DeliveryOutcome) -> Value {
     match outcome {
         DeliveryOutcome::Sent => json!({ "outcome": "sent" }),
-        DeliveryOutcome::Blocked(reason) => json!({ "outcome": "blocked", "reason": reason }),
+        DeliveryOutcome::Blocked(r) => json!({
+"outcome": "blocked", "code": r.code.to_string(), "reason": r.text }),
         DeliveryOutcome::Rejected(code) => json!({ "outcome": "rejected", "smtp": code }),
         DeliveryOutcome::Uncertain => json!({ "outcome": "uncertain" }),
         DeliveryOutcome::Discarded => json!({ "outcome": "discarded" }),
         DeliveryOutcome::WouldSend => json!({ "outcome": "would_send" }),
-        DeliveryOutcome::WouldBlock(reason) => {
-            json!({ "outcome": "would_block", "reason": reason })
+        DeliveryOutcome::WouldBlock(r) => {
+            json!({ "outcome": "would_block", "code": r.code.to_string(), "reason": r.text })
         }
     }
 }

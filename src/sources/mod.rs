@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use crate::credentials::UsernamePasswordCredentials;
 use crate::prompt::Prompt;
+use crate::reason::{Code, Reason};
 
 mod listing;
 mod o2;
@@ -113,6 +114,18 @@ pub enum SourceError {
     VerificationRequired,
     #[error(transparent)]
     Other(#[from] anyhow::Error),
+}
+
+impl SourceError {
+    pub fn reason(&self) -> Reason {
+        let code = match self {
+            Self::InvalidPassword => Code::PasswordRejected,
+            Self::InvalidSession => Code::SessionRejected,
+            Self::VerificationRequired => Code::VerificationRequired,
+            Self::Other(error) => return Reason::of(error, Code::PortalFailed),
+        };
+        Reason::new(code, self.to_string())
+    }
 }
 
 // Do not retain reqwest or serde errors containing request URLs or response fields.

@@ -1,11 +1,14 @@
 use chrono::NaiveDate;
 use serde::Serialize;
 
+use crate::reason::Reason;
+
 /// A failure to report for one account. Reasons are sanitized.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
     pub account: String,
-    pub reason: String,
+    #[serde(flatten)]
+    pub reason: Reason,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -25,13 +28,13 @@ pub struct AccountResult {
 pub enum DeliveryOutcome {
     Sent,
     /// Not submitted. The invoice stays queued.
-    Blocked(String),
+    Blocked(Reason),
     Rejected(u16),
     Uncertain,
     /// Given up by the user. The invoice stays in the archive.
     Discarded,
     WouldSend,
-    WouldBlock(String),
+    WouldBlock(Reason),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

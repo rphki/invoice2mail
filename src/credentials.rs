@@ -1,8 +1,9 @@
-use anyhow::{Context, anyhow};
+use anyhow::Context;
 use secrecy::SecretString;
 
 use crate::keystore::{Key, Native, Store};
 use crate::prompt::{Prompt, Secret};
+use crate::reason::{Code, Reason};
 use crate::sources::{Login, Source, SourceError, SourceKind};
 
 pub struct UsernamePasswordCredentials {
@@ -64,11 +65,13 @@ impl Account<'_> {
                 password: ask(user, false).await?,
             },
             (None, None) => {
-                return Err(anyhow!(
+                let text = format!(
                     "[{}] Missing credentials. Run interactively to set them.",
                     self.name
-                )
-                .into());
+                );
+                return Err(SourceError::Other(
+                    Reason::new(Code::PasswordMissing, text).into(),
+                ));
             }
         };
         let device_key = self.key("device", &credentials.username);

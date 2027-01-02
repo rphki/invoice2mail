@@ -25,7 +25,7 @@ pub(super) fn summary(req: &Request, problems: &[Problem], deliveries: &[Invoice
         *accounts
             .entry(&problem.account)
             .or_default()
-            .entry(&problem.reason)
+            .entry(&problem.reason.text)
             .or_default() += 1;
     }
     // Writing to a string cannot fail.
