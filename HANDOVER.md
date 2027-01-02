@@ -1,6 +1,6 @@
 # Handover: desktop app
 
-State of 2027-01-02. Planning and design of the desktop app are finished and approved by the maintainer. **Nothing of the app is built yet.** The work is paused at the maintainer's wish. Start to build only when the maintainer asks for it.
+State of 2027-01-02. Planning and design of the desktop app are finished and approved by the maintainer. **Nothing of the app is built yet.** The JSON mode of the command line program is being built in small steps, see *Progress* in [IM-0021](change-specs/IM-0021-app-interface.md). Start the app itself only when the maintainer asks for it.
 
 ## What is ready
 
@@ -18,7 +18,7 @@ The app is a remote control for the command line program, which stays as it is. 
 
 ## Order of the work
 
-1. [IM-0021](change-specs/IM-0021-app-interface.md): JSON mode of the command line program. It also removes the rule that the address for problem reports must differ from the recipient.
+1. [IM-0021](change-specs/IM-0021-app-interface.md): JSON mode of the command line program.
 2. [IM-0016](change-specs/IM-0016-app-foundation.md): window, navigation and connection. **Test first on the maintainer's Mac** whether the signed, bundled program can read the saved passwords and the Google Drive folder, from the app and from the schedule. If not, settle the approach before continuing.
 3. [IM-0017](change-specs/IM-0017-app-overview.md): overview and invoices.
 4. [IM-0018](change-specs/IM-0018-app-setup.md): setup and settings on one page.

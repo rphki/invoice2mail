@@ -105,7 +105,7 @@ Top-level keys such as `since` and `state` must appear before the first table he
 - Accept an optional top-level `state` key with the path of the SQLite database, for example `state = "~/Invoices-state/state.db"`. Apply the same path rules as for `archive.directory`.
 - Require at least one account. Each `name` is a unique, stable identifier containing lowercase ASCII letters, digits, and interior hyphens. Keep it when changing a login for the same account. Use a new ID for a different customer. Renaming an account can cause duplicate downloads and emails.
 - Require `provider` (`o2` or `vodafone`), `username`, and an explicit boolean `send_mail` per account. Require the SMTP username in `mail` when configured.
-- Require the complete `mail` block if any account enables delivery or the user runs `test-mail`. Accept one sender and one recipient. The optional `notify` address receives failure notifications and defaults to `from`. Reject the configuration if the effective notification address matches `to` (case-insensitive). Set a distinct `notify` in that case. Require a successful TLS upgrade for `starttls` (typically port 587) or TLS from connection start for `tls` (typically port 465). Verify server certificates and never fall back to plaintext.
+- Require the complete `mail` block if any account enables delivery or the user runs `test-mail`. Accept one sender and one recipient. The optional `notify` address receives failure notifications and defaults to `from`. The three addresses can be chosen freely and may be equal. Require a successful TLS upgrade for `starttls` (typically port 587) or TLS from connection start for `tls` (typically port 465). Verify server certificates and never fall back to plaintext.
 - Reject unknown fields, duplicate keys, duplicate account IDs, invalid addresses, and missing or invalid effective dates before contacting a provider.
 
 ### Credentials and first use
@@ -248,7 +248,7 @@ Before scheduling runs, verify the recipient's sender allowlist, attachment rule
 
 ### Failure notifications
 
-A failed scheduled run is easy to miss on a desktop computer. If `run` or `send` ends with exit code `1` without an interactive terminal and a `mail` block exists, send one summary email to `notify`. Never send it to `to`, which may be an automated document inbox.
+A failed scheduled run is easy to miss on a desktop computer. If `run` or `send` ends with exit code `1` without an interactive terminal and a `mail` block exists, send one summary email to `notify`. It goes to `to` only if the configuration sets the same address for both.
 
 - Use a distinct subject, such as "invoice2mail: action needed". List each affected account or delivery, a sanitized error, and the command that resolves it. For mail that the configuration no longer permits, this is an interactive `invoice2mail send`. Attach no invoices and include no secrets or portal responses.
 - Send the message directly after both phases. Do not record it in the outbox or retry it. A persistent problem produces one message per scheduled run until it is resolved.
@@ -287,6 +287,6 @@ A failed scheduled run is easy to miss on a desktop computer. If `run` or `send`
 | Locked keyring | Local status and outbox queries work. Without a terminal, secret-dependent operations report the problem within 30 seconds |
 | Scheduled run requiring SMS | Report the account without requesting an SMS or waiting for input, and continue independent work |
 | Session rejected during a run | Sign in again once and keep the saved password |
-| Scheduled run fails for one account | Process the other accounts, then send one summary to `notify` and none to `to` |
+| Scheduled run fails for one account | Process the other accounts, then send one summary to `notify` only |
 | Failure notification cannot be sent | Log the problem and keep exit code `1` |
 | Missing SMTP password without a terminal | Keep the invoice queued for a later interactive send |

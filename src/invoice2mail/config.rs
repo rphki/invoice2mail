@@ -91,10 +91,6 @@ impl Mail {
                 "mail.{field} requires a single email address"
             );
         }
-        ensure!(
-            !self.notify().eq_ignore_ascii_case(&self.to),
-            "Set mail.notify to an address distinct from mail.to"
-        );
         Ok(())
     }
 }
@@ -326,17 +322,16 @@ mod tests {
         let mail = parse(&default).unwrap().mail.unwrap();
         assert_eq!(mail.notify(), mail.from);
         assert_eq!(mail.encryption, Encryption::Tls);
-        let same = default.replace("receipts@example.org", "Sender@Example.com");
-        assert!(
-            parse(&same)
-                .err()
-                .unwrap()
-                .to_string()
-                .contains("mail.notify")
+        // One address may serve every purpose, with and without an explicit notify.
+        let same = default.replace("receipts@example.org", "sender@example.com");
+        let mail = parse(&same).unwrap().mail.unwrap();
+        assert_eq!(
+            (mail.from.as_str(), mail.notify()),
+            (&mail.to[..], &mail.to[..])
         );
+        assert!(parse(&EXAMPLE.replace("me@example.com", "receipts@example.org")).is_ok());
         assert!(parse(&EXAMPLE.replace("receipts@example.org", "sender@example.com")).is_ok());
         for (old, new) in [
-            ("me@example.com", "receipts@example.org"),
             ("me@example.com", ""),
             ("sender@example.com", "bad"),
             ("receipts@example.org", "a@b.org,c@d.org"),

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Sender, recipient and `notify` may be the same mail address.
 - Renamed the package, executable and release archives to `invoice2mail`. Start with a separate configuration, database and empty archive. Existing Papermill data and keyring entries are left alone.
 - Open the keyring only when needed. Background access times out after 30 seconds. Help works without an available keyring.
 - The SMS prompt names the configured account.
