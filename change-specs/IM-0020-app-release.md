@@ -1,6 +1,6 @@
 ---
 status: proposed
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # IM-0020: Help, installers and signing
@@ -45,6 +45,7 @@ As in the maintainer's other apps: version, links and the licenses of all librar
 
 ## Technical approach
 
+- The release builds the command line program first and packages it with the app. Both carry the same version and signature.
 - Take over `sign-macos.sh`, `sign-windows.sh`, the license list and the installer jobs from PhotoWrench and the Access Inspector.
 - Signing needs the Apple and Microsoft credentials as secrets of this repository. The maintainer sets them. The Windows installers of the other apps are not signed yet.
 - The expensive builds run only for a release or on request, as before.
@@ -62,6 +63,7 @@ Only the signing steps of the release receive the credentials. The help opens li
 
 - Every setting, status and problem shown in the app has an explanation in both languages.
 - Installing and starting works on a fresh macOS and Windows account without a warning about an unknown developer.
+- An update during a scheduled run does not damage anything.
 - After an update, settings, history, saved passwords and the automatic run still work.
 - On a fresh account, a person without technical knowledge completes the path from download to the first automatic run.
 - The list of third-party licenses is complete.
