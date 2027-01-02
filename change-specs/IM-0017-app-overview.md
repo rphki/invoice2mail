@@ -1,6 +1,6 @@
 ---
 status: proposed
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # IM-0017: Overview, invoices and outbox
@@ -60,10 +60,10 @@ Buttons: **Fetch now**, **Preview** (the dry run: shows what would be fetched an
 
 ## Technical approach
 
-- Read through the existing queries of the core. Opening the app needs no portal and no keyring.
-- **Connection test:** new core operations that only sign in to a portal or the mail server. They send no message. A test without prior setup of a password asks for it and follows the existing rules for saving.
-- **Problems get a stable code** in addition to the English text in `results.rs` and in the saved runs, so that the app can translate them and offer the right button. Older entries without a code show their text.
-- The app opens only files inside the archive that the database knows, and the fixed locations listed above.
+- Every screen shows the result of a command in the JSON mode from [IM-0021](IM-0021-app-interface.md): `status`, `status --list`, `outbox`, `runs` and `settings show`. None of them needs a portal or the keyring.
+- **Buttons** start `run`, `run --dry-run`, `check`, `test-mail`, `send`, `resolve` and `resend`. Updates appear while the command works, and the action can be cancelled.
+- The app translates problems by their stable code and chooses the matching button.
+- The app opens only PDFs that the command line program has listed, and the fixed locations above.
 
 ## Privacy and security
 

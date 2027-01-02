@@ -1,6 +1,6 @@
 ---
 status: proposed
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # IM-0019: Automatic run and activity
@@ -36,6 +36,7 @@ If your Mac is asleep at that time, the run starts when it wakes up.
 - **Turning it on:** choose the time. The app first explains which questions the system may ask, for example about Keychain or the invoice folder, and then starts one run through the schedule. The app says beforehand that this is a real run that sends new invoices. Only if it succeeds does the app show **On**. Otherwise it shows the problem and the next step.
 - **What happens when the computer is asleep, switched off or signed out** is written next to the time, in the words that apply to the system in use.
 - **Existing schedule:** if a schedule for the command line program exists, such as the one from the README, the app shows it and offers to replace it. Two schedules never run side by side.
+- **Another copy of the program:** the replaced schedule uses the program that comes with the app. This matters before an update changes the database, because an older copy then refuses to work. macOS may ask once for access to the saved passwords.
 - **Broken schedule:** if the app was moved or the schedule was removed or disabled in the system settings, the app says so and offers to repair it.
 
 ### Activity
@@ -55,14 +56,15 @@ If your Mac is asleep at that time, the run starts when it wakes up.
 | Windows | Task Scheduler, only while signed in, `StartWhenAvailable` | catches up when possible |
 | Linux | systemd user timer, `Persistent=true` | catches up when possible |
 
-- The schedule starts the unattended mode of the app from [IM-0016](IM-0016-app-foundation.md). The app reads the real state from the system each time instead of remembering it.
-- **Run history:** the core can only return the latest run. Add queries for a list of runs and for the last successful complete run, meaning `run` without an account filter.
+- The schedule starts the bundled command line program directly, with `--unattended` and `--log-file` from [IM-0021](IM-0021-app-interface.md). The app is not involved in a scheduled run.
+- The app manages the schedule itself and reads the real state from the system each time instead of remembering it.
+- **Run history:** the command `runs` returns recent runs and the last successful complete run.
 - **Missed runs** leave no entry. Neither does a run that cannot start or open the database. Compare the schedule since it was turned on with the saved unattended runs, allowing for a late start after sleep. Nothing is written to the history for them.
-- **Log file:** the unattended mode writes it itself, in the same way on all systems and limited in size. It also covers failures before the database opens. Only the current user can read it.
+- **Log file:** the command line program writes it itself, in the same way on all systems. It also covers failures before the database opens.
 
 ## Privacy and security
 
-- The schedule contains the path of the app, its argument and the time. No logins, addresses or secrets.
+- The schedule contains the path of the command line program, its arguments and the time. No logins, addresses or secrets.
 - The log follows the existing rules: no secrets, portal responses or server replies.
 - Another schedule is removed only after confirmation. Its file is kept as a backup outside the folder the system loads.
 
@@ -80,6 +82,7 @@ If your Mac is asleep at that time, the run starts when it wakes up.
 - Successful, failed, interrupted and missed runs are distinguishable, as is the last successful run.
 - A run after waking from sleep does not count as missed. Days before the schedule was turned on do not either.
 - The log explains a run that could not open the database.
+- On Windows, a scheduled run opens no console window.
 - Tested in a real session on macOS and Windows. Linux is tested or listed as unverified.
 
 ## Doc updates

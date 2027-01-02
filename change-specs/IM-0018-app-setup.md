@@ -1,6 +1,6 @@
 ---
 status: proposed
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # IM-0018: Guided setup
@@ -20,7 +20,7 @@ Setup currently means copying `config.example.toml` to a hidden folder, editing 
 ## Scope
 
 - Setup from the first start to a successful trial, and changing every setting later.
-- Writing the configuration file, a trial separate from real data, and a reset.
+- Saving the settings, a trial separate from real data, and a reset.
 
 Not included: new providers, mail sign-in with OAuth, several recipients, moving an archive that already contains invoices.
 
@@ -59,11 +59,12 @@ Two separate actions in the settings:
 
 ## Technical approach
 
-- **`config.toml` remains the only source of settings** for the app and the command line program. The app changes only the affected values, keeps comments, checks the result with the existing validation and replaces the file atomically. If the file was changed elsewhere in the meantime, it reloads instead of overwriting. The command line program still never writes it.
-- **Sign-in during setup** is the connection test from IM-0017. Passwords are saved only after a successful sign-in.
-- **Folder check:** create, sync, hard link, read and remove a test file, because the archive publishes PDFs through hard links. Also check that the folder is empty. If the check fails, explain why and ask for another folder.
+- **`config.toml` remains the only source of settings** for the app and the command line program. The app passes new values to `settings save` from [IM-0021](IM-0021-app-interface.md), which checks and writes them. If the file was changed elsewhere in the meantime, the app reloads and shows the difference.
+- **Sign-in during setup** uses `check account` and `check mail` with the unfinished settings. Passwords are saved only after a successful sign-in. `check account` also returns the available invoices, so the start date needs no second sign-in.
+- **Folder check:** `check folder` creates, syncs, hard links, reads and removes a test file, because the archive publishes PDFs through hard links. It also checks that the folder is empty. If the check fails, explain why and ask for another folder.
 - **The database always stays in the local application folder.** Warn if `state` points to a synchronized folder, because synchronization can damage it.
-- **Trial and start from scratch** use the existing rule that one archive belongs to exactly one database.
+- **The trial is the same program with a second configuration file** (`--config`) that is marked as a trial and names the trial folder, the trial database and the user's own address. Equal account names and logins lead to the same saved passwords.
+- **Discarding the trial** uses `reset --trial`, starting from scratch uses `reset` and, if chosen, `forget`. One archive still belongs to exactly one database.
 
 ## Privacy and security
 
@@ -87,7 +88,7 @@ Two separate actions in the settings:
 
 ## Open questions
 
-- **One address for everything:** the configuration rejects a recipient that equals the address for problem reports, which defaults to the sender. Somebody who sends invoices to their own mailbox would need a second address. Recommendation: allow equal addresses if the user confirms in the app that it is a personal mailbox and not an automated inbox.
+- **One address for everything:** the configuration rejects a recipient that equals the address for problem reports, which defaults to the sender. Somebody who sends invoices to their own mailbox would need a second address. The trial needs this too, because it sends to the user's own address. Recommendation: allow equal addresses if the user confirms in the app that it is a personal mailbox and not an automated inbox. To be decided before this spec is implemented.
 - **Google Drive without local copies:** if Drive keeps files only online, sending or checking an older PDF may need a connection. To be tested before the suggestion is offered.
 
 ## Doc updates
