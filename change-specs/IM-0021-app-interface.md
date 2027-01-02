@@ -27,7 +27,7 @@ Not included: the app, a network interface, a permanently running process, and s
 
 ## Behaviour
 
-Without the new options nothing changes.
+Without the new options nothing changes, except that the configuration accepts equal mail addresses.
 
 ### `--json`
 
@@ -61,7 +61,11 @@ Each command is one process that ends with its result. Standard output carries o
 | `reset --trial` | deletes the database and the PDFs recorded in it. Works only with a configuration marked as a trial |
 | `update-database` | applies pending migrations under the writer lock |
 
-`check account`, `check mail` and `check folder` also accept unfinished settings on standard input, because setup tests each step before the configuration is complete.
+`check account`, `check mail` and `check folder` also accept unfinished settings on standard input, because setup tests each section before the configuration is complete.
+
+### Mail addresses
+
+The validation no longer rejects a `notify` address that equals `to`. Sender, recipient and the address for problem reports can be chosen freely.
 
 ### Scheduled runs
 
@@ -96,10 +100,11 @@ Each command is one process that ends with its result. Standard output carries o
 - Secrets used in the tests appear in no output, log or error.
 - `settings save` keeps comments, rejects invalid values without touching the file and detects a change made elsewhere.
 - `reset --trial` refuses a normal configuration and deletes no file that the trial did not create.
+- One address works as sender, recipient and `notify`. Existing configurations behave as before.
 - Checks and previews send no mail and change no invoice.
 - The JSON messages are documented and covered by examples that the app's tests use as well.
 - On Windows, `--unattended` works in Task Scheduler without `cmd.exe` and `< NUL`.
 
 ## Doc updates
 
-`SPEC.md` sections 1 to 3, `README.md` (new commands, Windows schedule), `ARCHITECTURE.md`, `CHANGELOG.md`, and a description of the messages in `docs/`.
+`SPEC.md` sections 1 to 3, 6 and 8, `README.md` (new commands, Windows schedule), `ARCHITECTURE.md`, `CHANGELOG.md`, and a description of the messages in `docs/`.
