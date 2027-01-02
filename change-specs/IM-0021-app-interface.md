@@ -61,7 +61,7 @@ Each command is one process that ends with its result. Standard output carries o
 | `reset --trial` | deletes the database and the PDFs recorded in it. Works only with a configuration marked as a trial |
 | `update-database` | applies pending migrations under the writer lock |
 
-`check account`, `check mail` and `check folder` also accept unfinished settings on standard input, because setup tests each step before the configuration is complete.
+`check account`, `check mail` and `check folder` also accept unfinished settings on standard input, because setup tests each section before the configuration is complete.
 
 ### Mail addresses
 

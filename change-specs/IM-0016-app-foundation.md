@@ -34,8 +34,18 @@ Not included: the finished screens, which follow in the next specs, and a split 
 
 ## Behaviour
 
-- **Navigation:** Overview, Invoices, Outbox, Automatic run, Activity, Settings, Help.
-- **Without a configuration** the app starts with the setup from [IM-0018](IM-0018-app-setup.md). An existing configuration of the command line program is used as it is.
+- **Navigation:** a fixed bar on the left with four areas and help. There are no tabs.
+
+  ```text
+  Overview     Is everything working? What needs attention?
+  Invoices     all PDFs and whether they were sent
+  History      all runs, also missed ones, and the log
+  Settings     one page, also used for setup
+  Help
+  ```
+
+- **Linux, macOS and Windows** look the same and offer the same functions. Only system terms differ, such as "Show in Finder" and "Show in Explorer".
+- **Without a configuration** the app opens the settings page from [IM-0018](IM-0018-app-setup.md), otherwise the overview. An existing configuration of the command line program is used as it is.
 - **Closing the window** ends the app. There is no permanent background service. Scheduled runs start on their own. If an action is still active, the app asks before it closes.
 - **While a run is active**, also one started elsewhere, the app says so and disables actions that would collide with it.
 - **Language:** follows the system, can be changed in the app.
@@ -69,6 +79,7 @@ schedule     -- starts -->       +---------->  database, PDFs, configuration
 ## Decisions
 
 - **Remote control instead of a shared core.** The command line program is in daily use and stays as it is. Window and schedule use the same program, so macOS has only one program to trust with the saved passwords.
+- **Few areas, no tabs.** Whether an invoice was sent belongs to the invoice, so there is no separate outbox. The automatic run is on the overview and in the settings.
 - **The command line program remains available on its own** for automation.
 - **React,** because the Access Inspector provides the closest working model.
 

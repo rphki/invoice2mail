@@ -3,7 +3,7 @@ status: proposed
 updated: 2027-01-02
 ---
 
-# IM-0019: Automatic run and activity
+# IM-0019: Automatic run and history
 
 - **Type:** Feature
 - **Previous step:** [IM-0018](IM-0018-app-setup.md)
@@ -19,7 +19,7 @@ The README needs six manual steps with a terminal and a schedule file. Afterward
 
 ## Scope
 
-Turn on, change and turn off one daily run, take over an existing manual schedule, and the screens Automatic run and Activity. Not included: several schedules, running while the user is signed out, and deleting old entries.
+Turn on, change and turn off one daily run, take over an existing manual schedule, and the area History. The automatic run is shown on the overview and set up in section 5 of the settings page. Not included: several schedules, running while the user is signed out, and deleting old entries.
 
 ## Behaviour
 
@@ -29,17 +29,18 @@ Turn on, change and turn off one daily run, take over an existing manual schedul
 Automatic run: On · daily at 6:00
 Last successful run: today, 6:00. No new invoices.
 Next run: tomorrow, 6:00
-If your Mac is asleep at that time, the run starts when it wakes up.
+If the computer is asleep at that time, the run starts when it wakes up.
 [Fetch now] [Change time] [Turn off]
 ```
 
-- **Turning it on:** choose the time. The app first explains which questions the system may ask, for example about Keychain or the invoice folder, and then starts one run through the schedule. The app says beforehand that this is a real run that sends new invoices. Only if it succeeds does the app show **On**. Otherwise it shows the problem and the next step.
+- **The same on Linux, macOS and Windows.** The app uses the schedule of each system in the background and does not mention it.
+- **Turning it on:** choose the time. During setup this is part of **Save and turn on**. The app first explains which questions the system may ask, for example about Keychain or the invoice folder, and then starts one run through the schedule. The app says beforehand that this is a real run that sends new invoices. Only if it succeeds does the app show **On**. Otherwise it shows the problem and the next step.
 - **What happens when the computer is asleep, switched off or signed out** is written next to the time, in the words that apply to the system in use.
 - **Existing schedule:** if a schedule for the command line program exists, such as the one from the README, the app shows it and offers to replace it. Two schedules never run side by side.
 - **Another copy of the program:** the replaced schedule uses the program that comes with the app. This matters before an update changes the database, because an older copy then refuses to work. macOS may ask once for access to the saved passwords.
 - **Broken schedule:** if the app was moved or the schedule was removed or disabled in the system settings, the app says so and offers to repair it.
 
-### Activity
+### History
 
 - A list of runs with date and time, automatic or manual, result, new invoices and sent mails. Details show each account, each delivery and each problem.
 - The last successful run stands out.
