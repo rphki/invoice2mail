@@ -4,7 +4,7 @@ The Cargo package and executable are `invoice2mail`. The desktop app lives in `s
 
 ## Desktop app
 
-The app is a remote control. `src-tauri` starts the bundled command line program with `--json`, forwards questions and shows the results. It never reads the database or the configuration file. `app/` is the React interface. The schedule of the system starts the same bundled program with `--unattended` and `--log-file`. `cargo build` at the root still builds only the command line program.
+The app is a remote control. `src-tauri` starts the bundled command line program with `--json`, forwards questions and shows the results. It never reads the database or the configuration file. `app/` is the React interface. The interface runs one command of that program at a time. The schedule of the system starts the same bundled program with `--unattended` and `--log-file`. `cargo build` at the root still builds only the command line program.
 
 ## Commands and configuration
 

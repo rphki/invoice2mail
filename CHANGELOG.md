@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Start the desktop app without a generic failure when several requests would otherwise overlap.
 - Open the invoice folder dialog in the desktop app without hanging the window on macOS.
 - Build the Linux ARM64 release program. GCC outline atomics in vendored libdbus left the musl link without `__aarch64_ldadd4_sync`.
 

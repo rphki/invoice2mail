@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { enqueueCli } from "./queue";
 import type { CliMessage, Json, Schedule, SettingsShow } from "./types";
 
 export type Request =
@@ -54,6 +55,10 @@ export async function settingsShow(): Promise<SettingsShow> {
 }
 
 export async function runOnce(request: Request, config?: string): Promise<CliMessage & { type: "result" }> {
+  return enqueueCli(() => runOnceNow(request, config));
+}
+
+function runOnceNow(request: Request, config?: string): Promise<CliMessage & { type: "result" }> {
   return new Promise((resolve, reject) => {
     let result: (CliMessage & { type: "result" }) | undefined;
     let stopMsg: UnlistenFn | undefined;
