@@ -127,7 +127,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --bin "$BINARY" --target ${{ matrix.target }}
+      - name: Build
+        env:
+          # GCC on aarch64 defaults to outline atomics. Those helpers live in
+          # libgcc, which the musl link does not pull in. Inline the atomics so
+          # vendored C such as libdbus can link statically.
+          CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
+        run: cargo build --release --locked --bin "$BINARY" --target ${{ matrix.target }}
       - name: Pack
         env:
           NAME: invoice2mail-${{ matrix.name }}
