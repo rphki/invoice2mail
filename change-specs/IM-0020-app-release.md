@@ -41,7 +41,7 @@ Help in the app, About window, installers, signing and the first release of the 
 
 ### About window
 
-As in the maintainer's other apps: version, links and the licenses of all libraries, readable offline. It names Papermill as the origin and the license of this repository, BSD 2-Clause.
+As in the maintainer's other apps: version, links and the licenses of all libraries, readable offline. It names Papermill as the origin and the license of this repository, BSD 2-Clause. The approved look is in the [mockup](../docs/app-design.md#mockup).
 
 ## Technical approach
 
@@ -57,6 +57,7 @@ Only the signing steps of the release receive the credentials. The help opens li
 ## Decisions
 
 - **No release before setup and schedule work without a terminal.** An app that still needs one would miss its purpose.
+- **The app is called Invoice2mail.** Its icon is [docs/app-design/icon/icon.svg](../docs/app-design/icon/icon.svg). Icon and photo are excluded from the license of the repository, which `README.md` must say as well.
 - **Signed Windows installer before promoting the app.** Otherwise Windows warns about it.
 
 ## Acceptance criteria
@@ -67,10 +68,6 @@ Only the signing steps of the release receive the credentials. The help opens li
 - After an update, settings, history, saved passwords and the automatic run still work.
 - On a fresh account, a person without technical knowledge completes the path from download to the first automatic run.
 - The list of third-party licenses is complete.
-
-## Open questions
-
-- **Name and icon of the app.** Working title: Invoice2mail.
 
 ## Doc updates
 

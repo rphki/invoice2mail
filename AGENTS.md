@@ -13,7 +13,8 @@ invoice2mail: a command line program for Linux, macOS and Windows that downloads
 | [PAPERMILL-REVIEW.md](PAPERMILL-REVIEW.md) | known problems of the inherited code | you reuse or replace inherited code |
 | [WORKFLOW.md](WORKFLOW.md) | setup, branches, checks, GitHub Actions, releases, GitHub settings | you start or submit work, or a release is requested |
 | [change-specs/](change-specs/README.md) | one spec per change or fix, naming rules, template | you start or implement a change |
-| [docs/app-design.md](docs/app-design.md) | agreed screens and flows of the desktop app, with sketches | you plan or build the app |
+| [docs/app-design.md](docs/app-design.md) | agreed screens and flows of the desktop app, with sketches and the approved mockup | you plan or build the app |
+| [HANDOVER.md](HANDOVER.md) | where the desktop app was paused and how to continue | you start to build the app |
 | [STATUS.md](STATUS.md) | where the project stands and the next step | you plan, or finish a step |
 
 ## Task lifecycle

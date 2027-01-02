@@ -2,6 +2,8 @@
 
 Design draft as agreed with the maintainer on 2027-01-02. It records structure and flow, not the final look. All data in the sketches is invented.
 
+**The mockup shows the approved look.** [app-design/mockup.html](app-design/mockup.html) is plain HTML with CSS. Open the file in a browser to click through it, its first lines explain the parameters for single states. The maintainer approved it on 2027-01-02, together with the icon and the About window. Where the sketches below differ from the mockup, the mockup applies.
+
 The change specs [IM-0016](../change-specs/IM-0016-app-foundation.md) to [IM-0020](../change-specs/IM-0020-app-release.md) describe the behaviour in detail. If they differ from this draft, the specs apply. The sketches show the German interface, because it was agreed in German. The app itself is available in German and English.
 
 | In the sketches | In the change specs |
@@ -15,6 +17,35 @@ The change specs [IM-0016](../change-specs/IM-0016-app-foundation.md) to [IM-002
 | Speichern und einschalten | Save and turn on |
 | Jetzt abrufen, Vorschau | Fetch now, Preview |
 | Ist angekommen, Nochmal senden | It arrived, Send again |
+
+## Mockup
+
+| | |
+|---|---|
+| ![Overview](app-design/screens/overview.webp) | ![Overview, connection broke while sending](app-design/screens/overview-connection.webp) |
+| ![Invoices](app-design/screens/invoices.webp) | ![Invoice after the connection broke](app-design/screens/invoices-connection.webp) |
+| ![Setup, working on the folder](app-design/screens/setup.webp) | ![Setup, result of the trial](app-design/screens/setup-trial.webp) |
+| ![Settings](app-design/screens/settings.webp) | ![History](app-design/screens/history.webp) |
+| ![About window](app-design/screens/about.webp) | ![Dark appearance](app-design/screens/invoices-connection-dark.webp) |
+
+More states are in [app-design/screens/](app-design/screens/).
+
+### What to take over
+
+- **From the mockup:** the colors (the variables `--bg`, `--pri` and so on in the function `renderVals`, light and dark), the distances and styles in `<style>`, the structure of the screens, the line icons and the German texts.
+- **Not from the mockup:** its logic. It only plays the flows with invented data. In the app, the results come from the command line program, see [IM-0021](../change-specs/IM-0021-app-interface.md).
+- **Font:** the system font, as in the Access Inspector. The mockup prefers Inter if it is installed, the pictures use it.
+
+### Design decisions
+
+- **Blue is for buttons, orange only for what needs attention.** The maintainer's other apps use orange buttons. Here the broken connection must stand out.
+- **The overview shows the path of the invoices:** fetched from, saved in, sent to.
+- **Details stand to the right of the list** in the invoices and the history, not below it as in the sketches.
+- **A button "Weiter"** closes a finished section of the setup and opens the next one, so that nothing moves while the user is still reading.
+- **Icon:** an orange invoice in a grey envelope, [app-design/icon/icon.svg](app-design/icon/icon.svg), in the style of PhotoWrench and the Access Inspector. Create the other sizes from it with `tauri icon`.
+- **About window:** as in the other apps, opened from the app menu on macOS and the Help menu on Windows and Linux. No close button, Esc or a click beside it closes it. Unlike the other apps it names BSD 2-Clause and Papermill.
+
+Icon and photo are not covered by the license of this repository, see [icon/LICENSE](app-design/icon/LICENSE) and [photo/LICENSE](app-design/photo/LICENSE).
 
 ## Basic idea
 
