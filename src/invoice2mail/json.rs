@@ -15,7 +15,7 @@ use super::results::{AccountResult, DeliveryOutcome, DeliveryResult};
 use super::results::{Problem, Reporter, RunResult, Update};
 use super::settings::{self, Settings};
 use super::state::{Invoice, Run, Status};
-use super::{Check, Command, Request, delivery, workflow};
+use super::{Check, Command, Request, delivery, reset, workflow};
 use crate::prompt::Prompt;
 
 mod channel;
@@ -98,6 +98,25 @@ pub async fn execute(
                     (saved.is_some(), json!({ "revision": saved }))
                 }
             }
+        }
+        Command::Forget(ref target) => {
+            let done = reset::forget(req, target.account(), user).await?;
+            (done, json!({}))
+        }
+        Command::Reset { trial: false } => {
+            let backup = reset::reset(req, user).await?;
+            (backup.is_some(), json!({ "backup": backup }))
+        }
+        Command::Reset { trial: true } => {
+            let result = reset::discard_trial(req, user).await?;
+            let data = result
+                .as_ref()
+                .map(|r| json!({ "deleted": r.deleted, "kept": r.kept }));
+            (data.is_some(), json!({ "trial": data }))
+        }
+        Command::UpdateDatabase => {
+            reset::update_database(req).await?;
+            (true, json!({}))
         }
         Command::Runs { limit } => (true, runs(&report::runs(req, limit).await?)),
         Command::TestMail => {

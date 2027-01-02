@@ -1,5 +1,5 @@
 use std::fs::{self, File, OpenOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
@@ -245,6 +245,11 @@ impl Reader {
         )
     }
 
+    /// Releases the file before it is deleted, which Windows requires.
+    pub async fn close(self) -> Result<()> {
+        Ok(self.db.close().await?)
+    }
+
     /// The latest runs, newest first.
     pub async fn runs(&mut self, limit: u32) -> Result<Vec<Run>> {
         Ok(
@@ -329,6 +334,54 @@ impl Writer {
     }
 
     pub async fn open(path: &Path, archive: &Path) -> Result<Self> {
+        let Locked { path, lock } = Locked::acquire(path)?;
+        let lock_path = path.with_added_extension("lock");
+        let fresh = !path.try_exists()?;
+        if fresh {
+            check_archive(archive, &path, &lock_path)?;
+            private_file(&path, true)?;
+        }
+        let options = SqliteConnectOptions::new().filename(&path);
+        if !fresh {
+            // Inspect legacy files before granting SQLite any write access.
+            let mut probe =
+                SqliteConnection::connect_with(&options.clone().read_only(true)).await?;
+            if !inspect(&mut probe).await? {
+                check_archive(archive, &path, &lock_path)?;
+            }
+            probe.close().await?;
+        }
+        let mut db = SqliteConnection::connect_with(&options).await?;
+        MIGRATIONS.run(&mut db).await?;
+        sqlx::query(
+            "UPDATE invoices SET mail_status='uncertain', last_error='Interrupted delivery'
+                     WHERE mail_status='sending'",
+        )
+        .execute(&mut db)
+        .await?;
+        sqlx::query("UPDATE runs SET outcome='interrupted' WHERE outcome='running'")
+            .execute(&mut db)
+            .await?;
+        Ok(Self {
+            reader: Reader { db },
+            _lock: lock,
+        })
+    }
+}
+
+/// A database that no other writer can use, without opening it.
+pub struct Locked {
+    path: PathBuf,
+    lock: File,
+}
+
+impl Locked {
+    pub fn existing(path: &Path) -> Result<Self> {
+        require(path)?;
+        Self::acquire(path)
+    }
+
+    fn acquire(path: &Path) -> Result<Self> {
         let parent = path.parent().context("Missing database directory")?;
         let mut dirs = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -360,37 +413,47 @@ impl Writer {
             Code::Busy,
             "Cannot acquire state lock. Another invoice2mail writer may be running.",
         ))?;
+        Ok(Self { path, lock })
+    }
 
-        let fresh = !path.try_exists()?;
-        if fresh {
-            check_archive(archive, &path, &lock_path)?;
-            private_file(&path, true)?;
+    /// Files that SQLite keeps next to the database after a crash.
+    fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        name.into()
+    }
+
+    /// Renames the database and returns its new path.
+    pub async fn move_aside(self, extension: &str) -> Result<PathBuf> {
+        let target = self.path.with_added_extension(extension);
+        ensure!(!target.try_exists()?, "The backup already exists");
+        // Opening it once merges the sidecars. A damaged database moves as it is.
+        let options = SqliteConnectOptions::new().filename(&self.path);
+        if let Ok(mut db) = SqliteConnection::connect_with(&options).await {
+            let _ = sqlx::query("SELECT count(*) FROM sqlite_schema")
+                .execute(&mut db)
+                .await;
+            let _ = db.close().await;
         }
-        let options = SqliteConnectOptions::new().filename(&path);
-        if !fresh {
-            // Inspect legacy files before granting SQLite any write access.
-            let mut probe =
-                SqliteConnection::connect_with(&options.clone().read_only(true)).await?;
-            if !inspect(&mut probe).await? {
-                check_archive(archive, &path, &lock_path)?;
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let sidecar = Self::sidecar(&self.path, suffix);
+            if sidecar.try_exists()? {
+                fs::rename(sidecar, Self::sidecar(&target, suffix))?;
             }
-            probe.close().await?;
         }
-        let mut db = SqliteConnection::connect_with(&options).await?;
-        MIGRATIONS.run(&mut db).await?;
-        sqlx::query(
-            "UPDATE invoices SET mail_status='uncertain', last_error='Interrupted delivery'
-                     WHERE mail_status='sending'",
-        )
-        .execute(&mut db)
-        .await?;
-        sqlx::query("UPDATE runs SET outcome='interrupted' WHERE outcome='running'")
-            .execute(&mut db)
-            .await?;
-        Ok(Self {
-            reader: Reader { db },
-            _lock: lock,
-        })
+        fs::rename(&self.path, &target)?;
+        Ok(target)
+    }
+
+    /// Deletes the database. Like after every command, the lock file stays.
+    pub fn delete(self) -> Result<()> {
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let sidecar = Self::sidecar(&self.path, suffix);
+            if sidecar.try_exists()? {
+                fs::remove_file(sidecar)?;
+            }
+        }
+        Ok(fs::remove_file(&self.path)?)
     }
 }
 

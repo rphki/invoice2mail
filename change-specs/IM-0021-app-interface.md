@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-02
 ---
 
@@ -20,7 +20,7 @@ Implemented in small steps, each with its own pull request:
 - [x] `check` and `runs`
 - [x] `--unattended` and `--log-file`. Not yet tried in the Windows Task Scheduler
 - [x] `settings show` and `settings save`
-- [ ] `forget`, `reset` and `update-database`
+- [x] `forget`, `reset` and `update-database`
 
 ## Summary
 
@@ -69,7 +69,7 @@ Each command is one process that ends with its result. Standard output carries o
 | `runs` | recent runs and the last successful complete run |
 | `settings show` | settings, paths of the configuration, archive and database, version |
 | `settings save` | validates changed values and writes the configuration. Asks about waiting mail first if the change would block it, as in [IM-0015](IM-0015-discard-deliveries.md) |
-| `forget NAME` or `forget mail` | removes saved passwords after confirmation |
+| `forget account NAME` or `forget mail` | removes saved passwords after confirmation |
 | `reset` | moves the database aside as a backup after confirmation. PDFs stay |
 | `reset --trial` | deletes the database and the PDFs recorded in it. Works only with a configuration marked as a trial |
 | `update-database` | applies pending migrations under the writer lock |

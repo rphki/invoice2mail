@@ -106,6 +106,8 @@ impl Key {
 pub trait Store {
     fn read(&self, key: &Key) -> anyhow::Result<Option<SecretString>>;
     fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()>;
+    /// Succeeds if there is no such entry.
+    fn remove(&self, key: &Key) -> anyhow::Result<()>;
 }
 
 /// The operating system's keyring. Somebody can answer its unlock dialog unless
@@ -131,6 +133,13 @@ impl Store for Native {
                 .map_err(|_| unavailable(UNLOCK))
         })
     }
+
+    fn remove(&self, key: &Key) -> anyhow::Result<()> {
+        key.access(self.unattended, |entry| match entry.delete_credential() {
+            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+            Err(_) => bail!(unavailable(UNLOCK)),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -150,6 +159,10 @@ impl Store for Memory {
     fn write(&self, key: &Key, value: &SecretString) -> anyhow::Result<()> {
         anyhow::ensure!(!self.fail_writes, "write failed");
         self.entries.borrow_mut().insert(key.clone(), value.clone());
+        Ok(())
+    }
+    fn remove(&self, key: &Key) -> anyhow::Result<()> {
+        self.entries.borrow_mut().remove(key);
         Ok(())
     }
 }

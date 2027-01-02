@@ -117,6 +117,31 @@ pub fn verified_bytes(root: &Path, relative: &str, expected: &str) -> Result<Vec
     Ok(bytes)
 }
 
+pub enum Removal {
+    Deleted,
+    /// The content is no longer the recorded one, so the file stays.
+    Changed,
+    Missing,
+}
+
+/// Deletes a recorded PDF, and its year folder once that is empty.
+pub fn remove(root: &Path, relative: &str, expected: &str) -> Result<Removal> {
+    if !exists(root, relative)? {
+        return Ok(Removal::Missing);
+    }
+    let (year, name) = location(root, relative, false)?;
+    if digest(&read(&year, name)?) != expected {
+        return Ok(Removal::Changed);
+    }
+    year.remove(name)?;
+    drop(year);
+    if let Some((folder, _)) = relative.split_once('/') {
+        // Fails if other files remain, which is intended.
+        let _ = std::fs::remove_dir(root.join(folder));
+    }
+    Ok(Removal::Deleted)
+}
+
 pub fn publish(root: &Path, relative: &str, bytes: &[u8]) -> Result<Publication> {
     validate(bytes)?;
     let (year, name) = location(root, relative, true)?;

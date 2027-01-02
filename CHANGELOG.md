@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Remove saved passwords with `forget`, start from scratch with `reset` and apply database updates with `update-database`.
 - Show the paths in use with `settings show`. The planned app can change the configuration with `settings save`, which keeps comments.
 - Mark scheduled runs with `--unattended` and keep a log with `--log-file`. On Windows, this replaces `cmd.exe` and `< NUL`.
 - Test the setup with `check account`, `check mail` and `check folder`, and list recent runs with `runs`.

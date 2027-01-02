@@ -31,6 +31,12 @@ impl Account<'_> {
             }))
     }
 
+    /// Removes the password and the O2 device credential.
+    pub fn forget(&self, store: &impl Store) -> anyhow::Result<()> {
+        store.remove(&self.key("password", self.username))?;
+        store.remove(&self.key("device", self.username))
+    }
+
     pub async fn run<T>(
         &self,
         mode: Mode,

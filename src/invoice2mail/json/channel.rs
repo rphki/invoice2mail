@@ -143,6 +143,9 @@ impl<F: Fn(&Value) + Send + Sync> Prompt for Channel<F> {
                     "uncertain": uncertain,
                 }),
             ),
+            Topic::Forget { account } => ("forget", json!({ "account": account })),
+            Topic::Reset => ("reset", json!({})),
+            Topic::DiscardTrial { invoices } => ("discard_trial", json!({ "invoices": invoices })),
         };
         let answer = self.ask(json!({
             "kind": "confirmation",

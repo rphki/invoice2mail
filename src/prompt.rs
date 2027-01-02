@@ -29,6 +29,14 @@ pub enum Topic<'a> {
         pending: usize,
         uncertain: usize,
     },
+    /// Saved passwords of an account, or of the mail server without a name.
+    Forget {
+        account: Option<&'a str>,
+    },
+    Reset,
+    DiscardTrial {
+        invoices: usize,
+    },
 }
 
 pub struct Question<'a> {

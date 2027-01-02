@@ -8,7 +8,7 @@ use super::mail::Outcome;
 use super::report::{Overview, Runs};
 use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
 use super::state::{Invoice, Run};
-use super::{Check, Command, Request, check, delivery, mail, report, settings, workflow};
+use super::{Check, Command, Request, check, delivery, mail, report, reset, settings, workflow};
 use crate::prompt::Prompt;
 use crate::{err, out};
 
@@ -52,6 +52,46 @@ pub async fn execute(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
                 out!("Archive: {}", archive.display());
             }
             out!("Database: {}", found.state.display());
+            Ok(true)
+        }
+        Command::Forget(ref target) => {
+            let done = reset::forget(req, target.account(), user).await?;
+            out!(
+                "{}",
+                if done {
+                    "Forgotten."
+                } else {
+                    "Nothing was changed."
+                }
+            );
+            Ok(done)
+        }
+        Command::Reset { trial: false } => {
+            let backup = reset::reset(req, user).await?;
+            match &backup {
+                Some(path) => out!(
+                    "The old database is now {}. Choose a new, empty archive folder before the next run.",
+                    path.display()
+                ),
+                None => out!("Nothing was changed."),
+            }
+            Ok(backup.is_some())
+        }
+        Command::Reset { trial: true } => {
+            let result = reset::discard_trial(req, user).await?;
+            match &result {
+                Some(r) => out!(
+                    "Trial discarded. {} PDFs deleted, {} changed files kept.",
+                    r.deleted,
+                    r.kept
+                ),
+                None => out!("Nothing was changed."),
+            }
+            Ok(result.is_some())
+        }
+        Command::UpdateDatabase => {
+            reset::update_database(req).await?;
+            out!("The database is up to date.");
             Ok(true)
         }
         Command::Runs { limit } => {

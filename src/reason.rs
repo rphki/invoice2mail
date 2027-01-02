@@ -33,6 +33,7 @@ pub enum Code {
     Cancelled,
     Busy,
     HistoryMissing,
+    NotATrial,
     Failed,
 }
 
