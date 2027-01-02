@@ -74,6 +74,7 @@ Two separate actions in the settings:
 ## Decisions
 
 - **Synchronized folders are allowed for PDFs** after a successful check, which replaces the current advice against them. The maintainer uses Google Drive this way.
+- **All addresses are free to choose.** Sender, recipient and the address for problem reports may be the same, without a confirmation. If problem reports go to the same address as invoices, the app only mentions it, because an automated inbox might not show them to anyone.
 - **A separate trial instead of deleting real history.** The history is the protection against duplicate mail.
 
 ## Acceptance criteria
@@ -88,7 +89,6 @@ Two separate actions in the settings:
 
 ## Open questions
 
-- **One address for everything:** the configuration rejects a recipient that equals the address for problem reports, which defaults to the sender. Somebody who sends invoices to their own mailbox would need a second address. The trial needs this too, because it sends to the user's own address. Recommendation: allow equal addresses if the user confirms in the app that it is a personal mailbox and not an automated inbox. To be decided before this spec is implemented.
 - **Google Drive without local copies:** if Drive keeps files only online, sending or checking an older PDF may need a connection. To be tested before the suggestion is offered.
 
 ## Doc updates
