@@ -16,6 +16,7 @@ pub enum Code {
     DocumentMissing,
     DocumentConflict,
     DownloadFailed,
+    SettingsInvalid,
     PdfMissing,
     ArchiveConflict,
     ArchiveFailed,

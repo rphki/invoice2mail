@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand, error::ErrorKind};
 
 mod archive;
+mod check;
 mod config;
 mod console;
 mod delivery;
@@ -81,8 +82,49 @@ pub enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Test an account, the mail server or a folder without changing invoices.
+    #[command(subcommand)]
+    Check(Check),
+    /// Show recent runs and the last complete one without problems.
+    Runs {
+        /// How many runs to show.
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
+        limit: u32,
+    },
     /// Send a test message without an attachment.
     TestMail,
+}
+
+#[derive(Subcommand, PartialEq, Eq, Debug)]
+pub enum Check {
+    /// Sign in and list the available invoices. Downloads nothing.
+    Account {
+        name: String,
+        /// Ask the app for unsaved settings instead of reading the configuration.
+        #[arg(long)]
+        draft: bool,
+    },
+    /// Sign in to the mail server. Sends nothing.
+    Mail {
+        /// Ask the app for unsaved settings instead of reading the configuration.
+        #[arg(long)]
+        draft: bool,
+    },
+    /// Test whether PDFs can be stored reliably in a folder.
+    Folder { path: PathBuf },
+}
+
+impl Command {
+    fn needs_config(&self) -> bool {
+        !matches!(
+            self,
+            Self::Check(
+                Check::Folder { .. }
+                    | Check::Account { draft: true, .. }
+                    | Check::Mail { draft: true }
+            )
+        )
+    }
 }
 
 pub struct Request {
@@ -121,18 +163,42 @@ impl Request {
             return Err(invalid("Use --dry-run with run, download or send"));
         }
         if args.account.is_some()
-            && matches!(
+            && !matches!(
                 command,
-                Command::Resolve { .. } | Command::Resend { .. } | Command::TestMail
+                Command::Run
+                    | Command::Download
+                    | Command::Send
+                    | Command::Status { .. }
+                    | Command::Outbox
             )
         {
             return Err(invalid(
                 "--account requires run, download, send, status or outbox",
             ));
         }
-        let config = Config::load(args.config.as_deref()).map_err(misconfigured)?;
+        let draft = matches!(
+            command,
+            Command::Check(Check::Account { draft: true, .. } | Check::Mail { draft: true })
+        );
+        // Clap cannot relate an option of a subcommand to a global one before it.
+        if draft && !args.json {
+            return Err(invalid("--draft requires --json"));
+        }
+        let config = if command.needs_config() {
+            Config::load(args.config.as_deref()).map_err(misconfigured)?
+        } else {
+            Config::blank()
+        };
         if command == Command::TestMail && config.mail.is_none() {
             return Err(misconfigured("test-mail requires a [mail] section"));
+        }
+        if command == Command::Check(Check::Mail { draft: false }) && config.mail.is_none() {
+            return Err(misconfigured("check mail requires a [mail] section"));
+        }
+        if let Command::Check(Check::Account { name, draft: false }) = &command
+            && !config.accounts.iter().any(|a| a.name == *name)
+        {
+            return Err(invalid("Unknown account name"));
         }
         if let Some(name) = &args.account
             && !config.accounts.iter().any(|a| a.name == *name)

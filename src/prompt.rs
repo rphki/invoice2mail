@@ -42,6 +42,10 @@ pub struct Question<'a> {
 pub trait Prompt: Send + Sync {
     async fn secret(&self, secret: Secret<'_>) -> Result<SecretString>;
     async fn confirm(&self, question: &Question<'_>) -> Result<bool>;
+    /// Settings that are not saved yet. Only the app can supply them.
+    async fn settings(&self) -> Result<serde_json::Value> {
+        anyhow::bail!("This option requires --json")
+    }
 }
 
 #[cfg(test)]

@@ -7,12 +7,13 @@ use std::io::Write;
 use anyhow::Result;
 use serde_json::{Value, json};
 
+use super::check::{self, AccountCheck};
 use super::mail::{self, Outcome};
-use super::report::{self, Overview};
+use super::report::{self, Overview, Runs};
 use super::results::{AccountResult, DeliveryOutcome, DeliveryResult};
 use super::results::{Problem, Reporter, RunResult, Update};
 use super::state::{Invoice, Run, Status};
-use super::{Command, Request, delivery, workflow};
+use super::{Check, Command, Request, delivery, workflow};
 use crate::prompt::Prompt;
 
 mod channel;
@@ -83,6 +84,8 @@ pub async fn execute(
             let outcome = outcome.as_ref().map(delivery_outcome);
             (sent, json!({ "id": id, "delivery": outcome }))
         }
+        Command::Check(ref target) => (true, check(req, target, user).await?),
+        Command::Runs { limit } => (true, runs(&report::runs(req, limit).await?)),
         Command::TestMail => {
             let outcome = mail::test(req, user).await?;
             (outcome == Outcome::Accepted, test_mail(req, &outcome))
@@ -192,6 +195,96 @@ fn saved_run(run: &Run) -> Value {
         "finished_at": run.finished_at,
         "outcome": run.outcome.to_string(),
     })
+}
+
+fn runs(runs: &Runs) -> Value {
+    json!({
+        "runs": runs.recent.iter().map(finished_run).collect::<Vec<_>>(),
+        "last_complete": runs.last_complete.as_ref().map(finished_run),
+    })
+}
+
+/// A run with its saved result, which is missing if the run never finished.
+fn finished_run(run: &Run) -> Value {
+    let mut value = saved_run(run);
+    value["result"] = match serde_json::from_str::<Value>(&run.details) {
+        Ok(saved) if saved["accounts"].is_array() => saved_result(&saved),
+        _ => Value::Null,
+    };
+    value
+}
+
+/// Translates the saved form. Entries from before the codes have only texts.
+fn saved_result(saved: &Value) -> Value {
+    let each = |key: &str, map: fn(&Value) -> Value| -> Vec<Value> {
+        saved[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(map)
+            .collect()
+    };
+    json!({
+        "accounts": each("accounts", |a| json!({
+            "account": a["account"],
+            "provider": a["provider"],
+            "new": a["new"],
+            "known": a["known"],
+            "recovered": a["recovered"],
+            "queued": a["queued"],
+            "errors": a["errors"],
+        })),
+        "problems": each("problems", |p| json!({
+            "account": p["account"], "code": p["code"], "reason": p["reason"],
+        })),
+        "deliveries": each("deliveries", |d| json!({
+            "account": d["account"], "id": d["id"], "delivery": saved_outcome(&d["outcome"]),
+        })),
+        "notification_error": saved["notification_error"],
+        "pending": saved["pending"],
+        "uncertain": saved["uncertain"],
+    })
+}
+
+fn saved_outcome(saved: &Value) -> Value {
+    let Some((name, data)) = saved.as_object().and_then(|o| o.iter().next()) else {
+        return json!({ "outcome": saved });
+    };
+    match data {
+        Value::Number(smtp) => json!({ "outcome": name, "smtp": smtp }),
+        Value::String(text) => json!({ "outcome": name, "code": null, "reason": text }),
+        _ => json!({ "outcome": name, "code": data["code"], "reason": data["reason"] }),
+    }
+}
+
+async fn check(req: &Request, check: &Check, user: Option<&dyn Prompt>) -> Result<Value> {
+    Ok(match check {
+        Check::Account { name, draft } => {
+            account_check(&check::account(req, name, *draft, user).await?)
+        }
+        Check::Mail { draft } => {
+            check::mail(req, *draft, user).await?;
+            json!({})
+        }
+        Check::Folder { path } => {
+            let found = check::folder(path)?;
+            json!({ "path": found.path, "exists": found.exists, "empty": found.empty })
+        }
+    })
+}
+
+fn account_check(found: &AccountCheck) -> Value {
+    let invoices: Vec<_> = found
+        .invoices
+        .iter()
+        .map(|i| json!({ "issued_on": i.issued_on, "number": i.invoice_number }))
+        .collect();
+    let problems: Vec<_> = found
+        .problems
+        .iter()
+        .map(|p| json!({ "code": p.code.to_string(), "reason": p.text }))
+        .collect();
+    json!({ "since": found.since, "invoices": invoices, "problems": problems })
 }
 
 fn invoices(rows: &[Invoice]) -> Value {

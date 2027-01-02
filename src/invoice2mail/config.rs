@@ -7,6 +7,7 @@ use chrono::NaiveDate;
 use directories::BaseDirs;
 use serde::Deserialize;
 
+use crate::reason::{Code, Reason};
 use crate::sources::SourceKind;
 
 pub struct Config {
@@ -133,6 +134,50 @@ pub(super) fn valid_account_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
+fn invalid_settings(text: impl Into<String>) -> anyhow::Error {
+    Reason::new(Code::SettingsInvalid, text).into()
+}
+
+/// Settings of an account that is being set up. Errors never quote the input.
+pub(super) fn draft_account(name: &str, value: serde_json::Value) -> Result<Account> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Draft {
+        provider: SourceKind,
+        username: String,
+        since: String,
+    }
+    let draft: Draft =
+        serde_json::from_value(value).map_err(|_| invalid_settings("Invalid account settings"))?;
+    let check = || {
+        ensure!(valid_account_name(name), "Invalid account name");
+        ensure!(nonblank(&draft.username), "Missing account username");
+        date(&draft.since)
+    };
+    let since = check().map_err(|e| invalid_settings(e.to_string()))?;
+    Ok(Account {
+        name: name.into(),
+        provider: draft.provider,
+        username: draft.username,
+        since,
+        send_mail: false,
+    })
+}
+
+pub(super) fn draft_mail(value: serde_json::Value) -> Result<Mail> {
+    let mail: Mail =
+        serde_json::from_value(value).map_err(|_| invalid_settings("Invalid mail settings"))?;
+    mail.validate()
+        .map_err(|e| invalid_settings(e.to_string()))?;
+    Ok(mail)
+}
+
+/// Resolves a folder from the command line like a path in the configuration.
+pub(super) fn folder(path: &Path) -> Result<PathBuf> {
+    let dirs = BaseDirs::new().context("Cannot locate user directories")?;
+    resolve(path, &std::env::current_dir()?, dirs.home_dir())
+}
+
 fn nonblank(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains(char::is_control)
 }
@@ -176,6 +221,16 @@ impl Paths {
 }
 
 impl Config {
+    /// For commands that work before a configuration exists.
+    pub fn blank() -> Self {
+        Self {
+            archive: PathBuf::new(),
+            state: PathBuf::new(),
+            accounts: Vec::new(),
+            mail: None,
+        }
+    }
+
     pub fn load(path: Option<&Path>) -> Result<Self> {
         let dirs = BaseDirs::new().context("Cannot locate user directories")?;
         let paths = Paths::new(dirs.home_dir(), dirs.config_dir(), dirs.data_local_dir());

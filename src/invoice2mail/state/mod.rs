@@ -96,13 +96,6 @@ pub enum RunOutcome {
 }
 
 #[derive(sqlx::FromRow, Debug)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "The full row includes fields that only the tests read"
-    )
-)]
 pub struct Run {
     pub id: i64,
     pub command: String,
@@ -250,6 +243,26 @@ impl Reader {
                 .fetch_optional(&mut self.db)
                 .await?,
         )
+    }
+
+    /// The latest runs, newest first.
+    pub async fn runs(&mut self, limit: u32) -> Result<Vec<Run>> {
+        Ok(
+            sqlx::query_as("SELECT * FROM runs ORDER BY id DESC LIMIT ?")
+                .bind(limit)
+                .fetch_all(&mut self.db)
+                .await?,
+        )
+    }
+
+    /// The latest `run` over all accounts that ended without a problem.
+    pub async fn last_complete_run(&mut self) -> Result<Option<Run>> {
+        Ok(sqlx::query_as(
+            "SELECT * FROM runs WHERE command='run' AND account IS NULL AND outcome='success'
+            ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_optional(&mut self.db)
+        .await?)
     }
 
     pub async fn outbox(&mut self, account: Option<&str>) -> Result<Vec<Invoice>> {

@@ -258,3 +258,27 @@ async fn the_next_writer_marks_an_abandoned_run() -> Result<()> {
     assert!(saved.finished_at.is_none());
     Ok(())
 }
+
+#[tokio::test]
+async fn the_last_complete_run_ignores_partial_and_failed_ones() -> Result<()> {
+    let f = Fixture::new("runs");
+    let config = &f.req.config;
+    let mut writer = Writer::open(&config.state, &config.archive).await?;
+    for (command, account, outcome) in [
+        ("run", None, RunOutcome::Success),
+        ("run", Some("o2-work"), RunOutcome::Success),
+        ("download", None, RunOutcome::Success),
+        ("run", None, RunOutcome::Problems),
+    ] {
+        let id = writer.start_run(command, account, true).await?;
+        writer.finish_run(id, outcome, "{}").await?;
+    }
+    drop(writer);
+    let runs = crate::invoice2mail::report::runs(&f.req, 3).await?;
+    assert_eq!(
+        runs.recent.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [4, 3, 2]
+    );
+    assert_eq!(runs.last_complete.unwrap().id, 1);
+    Ok(())
+}
