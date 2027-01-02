@@ -1,4 +1,5 @@
 use super::Invoice;
+use crate::reason::{Code, Reason};
 use chrono::NaiveDate;
 use std::collections::{HashMap, HashSet};
 
@@ -23,12 +24,16 @@ impl Listing {
         }
     }
 
-    pub fn into_parts(self) -> (Vec<Invoice>, Vec<String>) {
+    pub fn into_parts(self) -> (Vec<Invoice>, Vec<Reason>) {
         let describe = |issue| match issue {
-            Issue::Missing(date) => format!("Invoice dated {date} has no usable document"),
-            Issue::Conflict(date) => {
-                format!("Conflicting document references for invoice dated {date}, skipping it")
-            }
+            Issue::Missing(date) => Reason::new(
+                Code::DocumentMissing,
+                format!("Invoice dated {date} has no usable document"),
+            ),
+            Issue::Conflict(date) => Reason::new(
+                Code::DocumentConflict,
+                format!("Conflicting document references for invoice dated {date}, skipping it"),
+            ),
         };
         let issues = self.issues.into_iter().map(describe).collect();
         (self.invoices, issues)

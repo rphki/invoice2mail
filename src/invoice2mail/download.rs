@@ -10,6 +10,7 @@ use super::results::{AccountResult, Problem, Reporter, Update};
 use super::state::{ArchiveRecord, Delivery, History};
 use crate::credentials::{self, Mode};
 use crate::prompt::Prompt;
+use crate::reason::{Code, Reason};
 use crate::shutdown;
 use crate::sources::{Invoice, Source, SourceError};
 
@@ -29,11 +30,11 @@ impl Download<'_> {
         self.account
     }
 
-    fn problem(&mut self, reason: impl Into<String>) {
+    fn problem(&mut self, reason: Reason) {
         self.progress.errors += 1;
         self.reporter.emit(Update::Problem(Problem {
             account: self.account.name.clone(),
-            reason: reason.into(),
+            reason,
         }));
     }
 
@@ -63,7 +64,7 @@ impl Download<'_> {
             }
             match self.item(source, history, &invoice).await {
                 Ok(()) => (),
-                Err(Failure::Item(reason)) => self.problem(reason),
+                Err(Failure::Item(code, text)) => self.problem(Reason::new(code, text)),
                 Err(Failure::Session) => {
                     self.processed.remove(&invoice.external_id);
                     return Err(SourceError::InvalidSession);
@@ -87,6 +88,7 @@ impl Download<'_> {
         {
             if !matches!(archive::exists(self.root, &row.relative_path), Ok(true)) {
                 return Err(Failure::Item(
+                    Code::PdfMissing,
                     "Registered PDF missing or inaccessible. Restore it from backup.",
                 ));
             }
@@ -94,14 +96,18 @@ impl Download<'_> {
             return Ok(());
         }
         let path = archive::relative_path(invoice.issued_on, account, &invoice.invoice_number)
-            .map_err(|_| Failure::Item("Invalid invoice path"))?;
+            .map_err(|_| Failure::Item(Code::ArchiveFailed, "Invalid invoice path"))?;
         if let Some(reader) = history.reader()
             && reader.owns_path(&path).await?
         {
-            return Err(Failure::Item("Archive path belongs to another invoice"));
+            return Err(Failure::Item(
+                Code::ArchiveConflict,
+                "Archive path belongs to another invoice",
+            ));
         }
-        let existing = archive::exists(self.root, &path)
-            .map_err(|_| Failure::Item("Cannot safely inspect archive path"))?;
+        let existing = archive::exists(self.root, &path).map_err(|_| {
+            Failure::Item(Code::ArchiveFailed, "Cannot safely inspect archive path")
+        })?;
         let History::Write(writer) = history else {
             self.reporter.emit(Update::WouldArchive {
                 account: account.clone(),
@@ -116,20 +122,32 @@ impl Download<'_> {
             Err(SourceError::InvalidSession) => return Err(Failure::Session),
             Err(_) if existing => {
                 return Err(Failure::Item(
+                    Code::DownloadFailed,
                     "Cannot verify existing PDF against provider copy",
                 ));
             }
-            Err(_) => return Err(Failure::Item("Invoice download failed")),
+            Err(_) => {
+                return Err(Failure::Item(
+                    Code::DownloadFailed,
+                    "Invoice download failed",
+                ));
+            }
         };
         let (hash, recovered) = match archive::publish(self.root, &path, &bytes) {
             Ok(Publication::Created(hash)) => (hash, false),
             Ok(Publication::Identical(hash)) => (hash, true),
             Ok(Publication::Conflict) => {
                 return Err(Failure::Item(
+                    Code::ArchiveConflict,
                     "Archive conflict. Existing PDF left untouched.",
                 ));
             }
-            Err(_) => return Err(Failure::Item("Cannot validate or archive PDF")),
+            Err(_) => {
+                return Err(Failure::Item(
+                    Code::ArchiveFailed,
+                    "Cannot validate or archive PDF",
+                ));
+            }
         };
         let delivery = match self.recipient {
             None => Delivery::Disabled,
@@ -164,7 +182,7 @@ impl Download<'_> {
 }
 
 enum Failure {
-    Item(&'static str),
+    Item(Code, &'static str),
     Session,
     Database(anyhow::Error),
 }
@@ -232,7 +250,7 @@ pub(super) async fn run(
             Ok(result) => {
                 result.context("Cannot reliably update invoice state. Download stopped.")?
             }
-            Err(e) => download.problem(e.to_string()),
+            Err(e) => download.problem(e.reason()),
         }
         let progress = download.progress;
         reporter.emit(Update::Account(progress));

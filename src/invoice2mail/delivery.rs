@@ -7,6 +7,7 @@ use super::mail::{self, Encoded, Mailer, Outcome, Pdf, Post};
 use super::results::{DeliveryOutcome, DeliveryResult, Reporter, Update};
 use super::state::{Event, History, Invoice, Status, Writer};
 use crate::prompt::Prompt;
+use crate::reason::{Code, Reason};
 use crate::shutdown;
 use crate::sources::SourceKind;
 
@@ -19,12 +20,13 @@ pub(super) enum Obstacle {
 }
 
 impl Obstacle {
-    pub(super) fn reason(self) -> &'static str {
-        match self {
-            Self::Removed => "Account is not configured",
-            Self::Disabled => "Mail is disabled for this account",
-            Self::Redirected => "Configured recipient changed",
-        }
+    pub(super) fn reason(self) -> Reason {
+        let (code, text) = match self {
+            Self::Removed => (Code::AccountRemoved, "Account is not configured"),
+            Self::Disabled => (Code::MailDisabled, "Mail is disabled for this account"),
+            Self::Redirected => (Code::RecipientChanged, "Configured recipient changed"),
+        };
+        Reason::new(code, text)
     }
 }
 
@@ -47,14 +49,15 @@ pub(super) fn authorize<'a>(config: &'a Config, row: &Invoice) -> Result<&'a Mai
     Ok(mail)
 }
 
-fn prepare(config: &Config, row: &Invoice) -> Result<Encoded, &'static str> {
+fn prepare(config: &Config, row: &Invoice) -> Result<Encoded, Reason> {
+    let failed = |text| Reason::new(Code::Failed, text);
     let mail = authorize(config, row).map_err(Obstacle::reason)?;
     let bytes = archive::verified_bytes(&config.archive, &row.relative_path, &row.sha256)
-        .map_err(|_| "Archive file missing or changed")?;
+        .map_err(|_| Reason::new(Code::PdfMissing, "Archive file missing or changed"))?;
     let provider = row
         .provider
         .parse::<SourceKind>()
-        .map_err(|_| "Unknown provider")?
+        .map_err(|_| failed("Unknown provider"))?
         .label();
     let title = format!(
         "{provider} invoice {} dated {}",
@@ -64,10 +67,10 @@ fn prepare(config: &Config, row: &Invoice) -> Result<Encoded, &'static str> {
     let (_, name) = row
         .relative_path
         .split_once('/')
-        .ok_or("Invalid archive path")?;
+        .ok_or_else(|| failed("Invalid archive path"))?;
     let text = format!("The original PDF of {title} is attached.\r\n");
     mail::compose(mail, &mail.to, &title, text, Some(Pdf { name, bytes }))
-        .map_err(|_| "Cannot encode message")
+        .map_err(|_| failed("Cannot encode message"))
 }
 
 /// Attempts each row at most once. An error means that the outcome of a
@@ -88,28 +91,31 @@ async fn deliver(
         }))
     };
     // Without a session, later invoices keep the same reason and stay queued.
-    let mut outage: Option<String> = None;
+    let mut outage: Option<Reason> = None;
     for row in rows {
         if shutdown::is_shutting_down() {
             break;
         }
-        let message = prepare(config, row).map_err(String::from);
+        let message = prepare(config, row);
         let ready = match (message, &outage) {
             (Err(reason), _) => Err(reason),
             (_, Some(reason)) => Err(reason.clone()),
             (Ok(message), None) => match post.ready().await {
-                Ok(limit) if message.bytes.len() > limit => {
-                    Err("Message exceeds the size limit".into())
-                }
+                Ok(limit) if message.bytes.len() > limit => Err(Reason::new(
+                    Code::MessageTooLarge,
+                    "Message exceeds the size limit",
+                )),
                 Ok(_) => Ok(message),
-                Err(error) => Err(outage.insert(error.to_string()).clone()),
+                Err(error) => Err(outage
+                    .insert(Reason::of(&error, Code::MailServerFailed))
+                    .clone()),
             },
         };
         let message = match ready {
             Ok(message) => message,
             Err(reason) => {
                 writer
-                    .transition(row.id, Event::Blocked(&reason))
+                    .transition(row.id, Event::Blocked(&reason.text))
                     .await
                     .context(STATE)?;
                 report(row, DeliveryOutcome::Blocked(reason));
@@ -156,7 +162,7 @@ pub(super) async fn run(
         for row in rows {
             let outcome = match prepare(&req.config, &row) {
                 Ok(_) => DeliveryOutcome::WouldSend,
-                Err(reason) => DeliveryOutcome::WouldBlock(reason.into()),
+                Err(reason) => DeliveryOutcome::WouldBlock(reason),
             };
             reporter.emit(Update::Delivery(DeliveryResult {
                 account: row.account,
@@ -216,10 +222,16 @@ async fn resend_with(
     );
     // Check before requeuing, so that a blocked request leaves the record as it is.
     if let Err(reason) = prepare(config, &row) {
-        bail!("Invoice {id} not sent. {reason}");
+        let text = format!("Invoice {id} not sent. {reason}");
+        bail!(Reason::new(reason.code, text));
     }
     if !yes {
-        let user = user.context("Confirmation required. Use a terminal or pass --yes.")?;
+        let user = user.ok_or_else(|| {
+            Reason::new(
+                Code::ConfirmationRequired,
+                "Confirmation required. Use a terminal or pass --yes.",
+            )
+        })?;
         let question = format!(
             "Send invoice {} again to {}?",
             row.number.escape_default(),

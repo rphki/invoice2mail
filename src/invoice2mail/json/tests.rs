@@ -7,6 +7,8 @@ use crate::invoice2mail::delivery::tests::Fixture;
 use crate::invoice2mail::report::AccountStatus;
 use crate::invoice2mail::state::{RunOutcome, Totals};
 
+use crate::reason::{Code, Reason};
+
 /// The tests of the app read the same file.
 const EXAMPLES: &str = include_str!("../../../docs/app-interface-examples.jsonl");
 
@@ -27,11 +29,15 @@ fn sample_updates() -> Vec<Update> {
             outcome,
         })
     };
+    let missing = || Reason::new(Code::PdfMissing, "Archive file missing or changed");
     vec![
         Update::EmptyHistory,
         Update::Problem(Problem {
             account: account(),
-            reason: "Invoice document is missing".into(),
+            reason: Reason::new(
+                Code::DocumentMissing,
+                "Invoice dated 2026-08-01 has no usable document",
+            ),
         }),
         Update::WouldArchive {
             account: account(),
@@ -49,12 +55,12 @@ fn sample_updates() -> Vec<Update> {
             errors: 1,
         }),
         delivery(DeliveryOutcome::Sent),
-        delivery(DeliveryOutcome::Blocked("Archive file missing".into())),
+        delivery(DeliveryOutcome::Blocked(missing())),
         delivery(DeliveryOutcome::Rejected(550)),
         delivery(DeliveryOutcome::Uncertain),
         delivery(DeliveryOutcome::Discarded),
         delivery(DeliveryOutcome::WouldSend),
-        delivery(DeliveryOutcome::WouldBlock("Archive file missing".into())),
+        delivery(DeliveryOutcome::WouldBlock(missing())),
         Update::Kept {
             account: account(),
             remedy: "set send_mail = true for this account again".into(),
@@ -176,7 +182,9 @@ async fn reports_and_decisions_return_data_and_success() -> Result<()> {
     assert!(ok);
     assert_eq!(status["data"]["accounts"].as_array().unwrap().len(), 3);
     // Nobody can confirm yet, so the program refuses instead of sending.
-    assert!(run(&f, vec!["resend", "1"]).await.is_err());
+    let error = run(&f, vec!["resend", "1"]).await.unwrap_err();
+    let code = Reason::of(&error, Code::Failed).code;
+    assert_eq!(code, Code::ConfirmationRequired);
     Ok(())
 }
 

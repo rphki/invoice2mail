@@ -22,11 +22,39 @@
 
 `success` means the same as exit code 0. It is `false` with `data` if the command worked but something needs attention, for example a pending delivery. `error` means that the command could not run or had to stop.
 
-| `error.code` | Meaning | Exit code |
-|---|---|---|
-| `usage` | wrong arguments | 2 |
-| `configuration` | the configuration is missing or invalid | 2 |
-| `failed` | any other error | 1 |
+The exit code is 2 for `usage` and `configuration` and 1 for every other error.
+
+### Codes
+
+Errors, the update `problem` and the outcomes `blocked` and `would_block` carry a `code` for the app and an English text for diagnosis. Show the text for codes you do not know. Saved runs contain the same codes, except those from before this interface.
+
+| Code | Meaning |
+|---|---|
+| `usage` | wrong arguments |
+| `configuration` | the configuration is missing or invalid |
+| `password_missing` | no saved portal password |
+| `password_rejected` | the portal rejected the password |
+| `session_rejected` | the portal ended the session twice |
+| `verification_required` | the portal wants an SMS code |
+| `portal_failed` | other failure at the portal, such as no connection |
+| `document_missing` | the portal lists an invoice without a usable PDF |
+| `document_conflict` | the portal lists different documents under one invoice number |
+| `download_failed` | the PDF could not be downloaded or compared |
+| `pdf_missing` | a PDF is missing in the archive or was changed |
+| `archive_conflict` | another file is in the place of this PDF |
+| `archive_failed` | the PDF is invalid or cannot be stored |
+| `keyring_unavailable` | the keyring is locked or did not answer |
+| `account_removed` | mail waits for an account that is no longer configured |
+| `mail_disabled` | mail waits, but is switched off for the account |
+| `recipient_changed` | mail waits for an earlier recipient |
+| `mail_password_missing` | no saved mail password |
+| `mail_password_rejected` | the mail server rejected the password |
+| `mail_server_failed` | other failure at the mail server, such as no connection |
+| `message_too_large` | the PDF exceeds the size limit |
+| `confirmation_required` | the command needs a confirmation |
+| `busy` | another run is active |
+| `history_missing` | there is no database yet |
+| `failed` | anything else |
 
 ### Updates
 
@@ -57,4 +85,4 @@
 ## Not available yet
 
 - **Questions.** The program cannot ask for a password, an SMS code or a confirmation in this mode. It reports missing credentials as a problem, never requests an SMS, and `resend` needs `--yes`. Blocked mail stays queued without a question.
-- **Codes for problems and blocked deliveries.** They only carry an English `reason` so far.
+- **Codes in `last_error`.** The invoices of `outbox` and `status --list` carry only the text of the last failure.

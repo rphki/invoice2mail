@@ -229,6 +229,7 @@ async fn every_run_is_saved_with_its_problems() -> Result<()> {
     assert_eq!(saved.details, serde_json::to_string(&result)?);
     let details: serde_json::Value = serde_json::from_str(&saved.details)?;
     assert_eq!(details["problems"][0]["account"], "vodafone-work");
+    assert_eq!(details["problems"][0]["code"], "verification_required");
     assert_eq!(details["deliveries"][0]["outcome"], "sent");
     assert_eq!(details["notification_error"], "Rejected (SMTP 550)");
     for private in ["example.com", "example.org", "synthetic"] {

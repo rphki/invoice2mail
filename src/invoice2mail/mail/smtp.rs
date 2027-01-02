@@ -12,6 +12,7 @@ use super::{Encoded, MAX_MESSAGE, Outcome, Post};
 use crate::invoice2mail::config::{Encryption, Mail};
 use crate::keystore::{Key, Native, Store};
 use crate::prompt::{Prompt, Secret};
+use crate::reason::{Code, Reason};
 
 const CONNECT: Duration = Duration::from_secs(60);
 // RFC 5321 allows the server ten minutes for the reply that follows the data.
@@ -160,7 +161,10 @@ impl<S: Store> Post for Mailer<'_, S> {
                     unsaved = true;
                     user.secret(Secret::Smtp { rejected: false }).await?
                 }
-                (None, None) => bail!("Missing SMTP password. Run interactively to set it."),
+                (None, None) => bail!(Reason::new(
+                    Code::MailPasswordMissing,
+                    "Missing SMTP password. Run interactively to set it."
+                )),
             },
         };
         let mut replacement = self.user;
@@ -185,7 +189,10 @@ impl<S: Store> Post for Mailer<'_, S> {
                         password = user.secret(Secret::Smtp { rejected: true }).await?;
                         unsaved = true;
                     }
-                    None => bail!("SMTP password rejected. Run interactively to replace it."),
+                    None => bail!(Reason::new(
+                        Code::MailPasswordRejected,
+                        "SMTP password rejected. Run interactively to replace it."
+                    )),
                 },
                 Err(Refusal::Other(error)) => return Err(error),
             }
