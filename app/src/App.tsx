@@ -101,7 +101,7 @@ export function App() {
       setSchedule(sched);
       if (shown.paths.state) setBusy(await api.stateLocked(shown.paths.state));
     } catch (err) {
-      say(err instanceof Error ? err.message : t.checkFailed);
+      say(errorText(err, t.checkFailed));
     }
   }, [t.checkFailed]);
 
@@ -908,6 +908,12 @@ function FileRow({ name, path, finder }: { name: string; path: string; finder: s
 
 function latest(invoices: Invoice[], account: string): string | null {
   return invoices.filter((row) => row.account === account).map((row) => row.issued_on).sort().at(-1) ?? null;
+}
+
+function errorText(err: unknown, fallback: string): string {
+  if (typeof err === "string" && err.trim()) return err;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
 }
 
 function pad(n: number): string {

@@ -1,4 +1,5 @@
 import { answer, cancel, onFinished, onMessage, start, type Request } from "./api";
+import { enqueueCli } from "./queue";
 import type { CliMessage, Json } from "./types";
 
 export type Question = Extract<CliMessage, { type: "question" }>;
@@ -19,7 +20,7 @@ export async function runInteractive(
   },
 ): Promise<SessionResult> {
   const updates: { kind: string; data: Json }[] = [];
-  return new Promise((resolve, reject) => {
+  return enqueueCli(() => new Promise((resolve, reject) => {
     let result: SessionResult | undefined;
     let stopMsg: (() => void) | undefined;
     let stopEnd: (() => void) | undefined;
@@ -57,7 +58,7 @@ export async function runInteractive(
         done();
         reject(err);
       });
-  });
+  }));
 }
 
 export { cancel };
