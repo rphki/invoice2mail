@@ -112,7 +112,6 @@ Account and start date are finished, the folder is being worked on:
        Wohin sollen die PDFs?
        [ Google Drive / Rechnungen ]  [ Auswählen ]
        ✓ Speichern klappt
-       Tipp: In Google Drive hast du sie überall.
 
   ───────────────────────────────────────────────────────────
   ▸ 4  E-Mail        ○ noch offen
@@ -171,7 +170,6 @@ A click on "Startdatum" shows which invoices these are:
 
      Ordner        [ Google Drive / Rechnungen ] [ Auswählen ]
                    ✓ Speichern klappt
-                   Tipp: In Google Drive hast du sie überall.
 
   ───────────────────────────────────────────────────────────
   4  Per E-Mail weiterschicken?          [ An ●─ ]
