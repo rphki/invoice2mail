@@ -19,7 +19,7 @@ Implemented in small steps, each with its own pull request:
 - [x] Questions, answers and cancelling over standard input
 - [x] `check` and `runs`
 - [x] `--unattended` and `--log-file`. Not yet tried in the Windows Task Scheduler
-- [ ] `settings show` and `settings save`
+- [x] `settings show` and `settings save`
 - [ ] `forget`, `reset` and `update-database`
 
 ## Summary

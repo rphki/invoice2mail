@@ -15,6 +15,7 @@ mod mail;
 mod notify;
 mod report;
 mod results;
+mod settings;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -97,8 +98,19 @@ pub enum Command {
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
         limit: u32,
     },
+    /// Show or change the configuration. Only the app can change it.
+    #[command(subcommand)]
+    Settings(Settings),
     /// Send a test message without an attachment.
     TestMail,
+}
+
+#[derive(Subcommand, PartialEq, Eq, Debug)]
+pub enum Settings {
+    /// Show where the configuration, the archive and the database are.
+    Show,
+    /// Ask the app for changed settings, check and write them.
+    Save,
 }
 
 #[derive(Subcommand, PartialEq, Eq, Debug)]
@@ -124,17 +136,20 @@ impl Command {
     fn needs_config(&self) -> bool {
         !matches!(
             self,
-            Self::Check(
-                Check::Folder { .. }
-                    | Check::Account { draft: true, .. }
-                    | Check::Mail { draft: true }
-            )
+            Self::Settings(_)
+                | Self::Check(
+                    Check::Folder { .. }
+                        | Check::Account { draft: true, .. }
+                        | Check::Mail { draft: true }
+                )
         )
     }
 }
 
 pub struct Request {
     pub command: Command,
+    /// The file from `--config`.
+    pub file: Option<PathBuf>,
     pub config: Config,
     pub account: Option<String>,
     pub dry_run: bool,
@@ -162,6 +177,19 @@ pub fn error_code(error: &clap::Error) -> &'static str {
 }
 
 impl Request {
+    /// For steps that only look at the configuration.
+    fn internal() -> Self {
+        Self {
+            command: Command::Send,
+            file: None,
+            config: Config::blank(),
+            account: None,
+            dry_run: false,
+            json: false,
+            unattended: false,
+        }
+    }
+
     pub fn parse(
         args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     ) -> Result<Self, clap::Error> {
@@ -174,6 +202,9 @@ impl Request {
             return Err(invalid("--json cannot be used with --unattended"));
         }
         let command = args.command.unwrap_or_default();
+        if command == Command::Settings(Settings::Save) && !args.json {
+            return Err(invalid("settings save requires --json"));
+        }
         if args.dry_run && !matches!(command, Command::Run | Command::Download | Command::Send) {
             return Err(invalid("Use --dry-run with run, download or send"));
         }
@@ -222,6 +253,7 @@ impl Request {
         }
         Ok(Self {
             command,
+            file: args.config,
             config,
             account: args.account,
             dry_run: args.dry_run,

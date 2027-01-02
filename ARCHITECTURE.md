@@ -13,6 +13,7 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 | `delivery.rs` | SMTP phase, `resolve` and `resend` |
 | `discard.rs` | question about queued mail that the configuration no longer permits |
 | `mail/` | message encoding, SMTP client, `test-mail` |
+| `settings.rs` | shows the configuration and, for the app, edits it with `toml_edit` and replaces the file atomically |
 | `check.rs` | tests of an account, the mail server and a folder, also with unsaved settings from the app |
 | `notify.rs` | text and submission of the failure notification |
 | `report.rs` | queries for `status`, `outbox` and `runs` |

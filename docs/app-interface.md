@@ -42,7 +42,8 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 | `document_missing` | the portal lists an invoice without a usable PDF |
 | `document_conflict` | the portal lists different documents under one invoice number |
 | `download_failed` | the PDF could not be downloaded or compared |
-| `settings_invalid` | unsaved settings break a rule of the configuration |
+| `settings_invalid` | settings break a rule of the configuration |
+| `settings_changed` | the configuration was changed since it was shown |
 | `pdf_missing` | a PDF is missing in the archive or was changed |
 | `archive_conflict` | another file is in the place of this PDF |
 | `archive_failed` | the PDF is invalid or cannot be stored |
@@ -106,6 +107,7 @@ Passwords and codes appear in no message, log or error. Input that is not unders
 | `runs` | `runs`, newest first, each with `result` as above or `null` if the run never finished, and `last_complete`: the last `run` over all accounts without problems. `code` is `null` in old entries |
 | `check account NAME` | `since`, `invoices` with date and number, `problems` of the listing |
 | `check mail` | empty |
+| `settings show`, `settings save` | see *Changing the settings* |
 | `check folder PATH` | `path` resolved, `exists`, `empty`. A new archive needs an empty folder |
 | `resolve` | `id` and the new `status` |
 | `resend` | `id` and `delivery`, `null` if nothing was sent |
@@ -119,6 +121,21 @@ Passwords and codes appear in no message, log or error. Input that is not unders
 - Mail: the keys of the `[mail]` section
 
 A check that works has the same effect on the keyring as a run: a password that the user entered is saved once it was accepted.
+
+### Changing the settings
+
+`settings show` returns:
+
+- `settings`: the values with the keys of the configuration file, `null` if there is no file yet
+- `revision`: changes whenever the file changes, `null` if there is no file
+- `paths`: resolved `config`, `archive` (`null` if unknown) and `state`
+- `program`: version
+
+`settings save` asks a question of the kind `settings`. Answer with `{"revision": …, "settings": {…}}`: the revision from `settings show` and the **complete** new settings. Accounts are matched by `name`. A missing or `null` value is removed, and an account or `mail` section that is missing is deleted. Only values that differ are written, so comments stay.
+
+If the change would block mail that is still waiting, the program asks for a `confirmation` with the topic `discard` first. Without `true`, nothing is written, and the result has `success: false` and a `revision` of `null`. Otherwise `revision` is the new one.
+
+`trial = true` in the configuration marks a trial.
 
 ## Not available yet
 

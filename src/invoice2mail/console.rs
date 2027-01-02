@@ -3,11 +3,12 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use chrono::Local;
 
+use super::config::Config;
 use super::mail::Outcome;
 use super::report::{Overview, Runs};
 use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
 use super::state::{Invoice, Run};
-use super::{Check, Command, Request, check, delivery, mail, report, workflow};
+use super::{Check, Command, Request, check, delivery, mail, report, settings, workflow};
 use crate::prompt::Prompt;
 use crate::{err, out};
 
@@ -40,6 +41,17 @@ pub async fn execute(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
         }
         Command::Check(ref target) => {
             check(req, target, user).await?;
+            Ok(true)
+        }
+        Command::Settings(_) => {
+            let (paths, file) = Config::locate(req.file.as_deref())?;
+            let found = settings::show(&paths, &file)?;
+            out!("Version: {}", env!("CARGO_PKG_VERSION"));
+            out!("Configuration: {}", found.config.display());
+            if let Some(archive) = &found.archive {
+                out!("Archive: {}", archive.display());
+            }
+            out!("Database: {}", found.state.display());
             Ok(true)
         }
         Command::Runs { limit } => {
