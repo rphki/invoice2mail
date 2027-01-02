@@ -149,6 +149,10 @@ invoice2mail [--config PATH] [--account NAME] [--dry-run] [--json | --unattended
 | `invoice2mail check account NAME` | Sign in and list the available invoices. Save a newly entered password once it is verified. Download nothing |
 | `invoice2mail check mail` | Sign in to the mail server. Send nothing |
 | `invoice2mail check folder PATH` | Store, compare and remove a test PDF in a temporary subfolder |
+| `invoice2mail forget account NAME`, `invoice2mail forget mail` | Remove the saved password, and the O2 device credential, after confirmation |
+| `invoice2mail reset` | Move the database aside as a backup after confirmation. Keep the PDFs |
+| `invoice2mail reset --trial` | Delete the database and its recorded, unchanged PDFs after confirmation. Requires `trial = true` and a database other than the default one |
+| `invoice2mail update-database` | Apply pending migrations under the writer lock |
 | `invoice2mail settings show` | Show the version and the paths of the configuration, archive and database. With `--json` also the values |
 | `invoice2mail --json settings save` | Check changed settings from the app and write them. Keep comments, refuse if the file changed in the meantime, and ask first if waiting mail would be blocked. No other command writes the configuration |
 | `invoice2mail runs` | Show recent runs and the last unfiltered `run` without problems |

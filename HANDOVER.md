@@ -1,6 +1,6 @@
 # Handover: desktop app
 
-State of 2027-01-02. Planning and design of the desktop app are finished and approved by the maintainer. **Nothing of the app is built yet.** The JSON mode of the command line program is being built in small steps, see *Progress* in [IM-0021](change-specs/IM-0021-app-interface.md). Start the app itself only when the maintainer asks for it.
+State of 2027-01-02. Planning and design of the desktop app are finished and approved by the maintainer. **Nothing of the app is built yet.** The JSON mode of the command line program is finished, see [docs/app-interface.md](docs/app-interface.md) and the open points under *Progress* in [IM-0021](change-specs/IM-0021-app-interface.md). Start the app itself only when the maintainer asks for it.
 
 ## What is ready
 
@@ -34,4 +34,4 @@ The app is a remote control for the command line program, which stays as it is. 
 
 ## To continue
 
-Read this file, [docs/app-design.md](docs/app-design.md) and IM-0021. Check whether the command line program has changed since 2027-01-02 and adapt the specs if needed. Then start with IM-0021.
+Read this file, [docs/app-design.md](docs/app-design.md) and IM-0021. Check whether the command line program has changed since 2027-01-02 and adapt the specs if needed. Then start with IM-0016.

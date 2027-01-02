@@ -69,6 +69,9 @@ Sign-in to the mail server uses a username and password over verified TLS. Some 
 | `check account NAME` | signs in and lists the available invoices, downloads nothing |
 | `check mail` | signs in to the mail server, sends nothing |
 | `check folder PATH` | tests whether PDFs can be stored there |
+| `forget account NAME`, `forget mail` | removes saved passwords, after confirmation |
+| `reset` | starts from scratch: moves the database aside after confirmation, keeps the PDFs. Sent invoices can then be sent **again** |
+| `update-database` | brings the database up to date after an update |
 | `settings show` | where the configuration, the archive and the database are |
 | `runs` | recent runs and the last complete one without problems |
 | `test-mail` | sends a test message to the configured recipient |

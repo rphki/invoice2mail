@@ -14,6 +14,7 @@ pub mod json;
 mod mail;
 mod notify;
 mod report;
+mod reset;
 mod results;
 mod settings;
 mod state;
@@ -101,6 +102,17 @@ pub enum Command {
     /// Show or change the configuration. Only the app can change it.
     #[command(subcommand)]
     Settings(Settings),
+    /// Remove saved passwords from the keyring, after confirmation.
+    #[command(subcommand)]
+    Forget(Forget),
+    /// Start from scratch: move the database aside, after confirmation.
+    Reset {
+        /// Delete a trial with its database and PDFs instead.
+        #[arg(long)]
+        trial: bool,
+    },
+    /// Bring the database up to date after an update of the program.
+    UpdateDatabase,
     /// Send a test message without an attachment.
     TestMail,
 }
@@ -111,6 +123,23 @@ pub enum Settings {
     Show,
     /// Ask the app for changed settings, check and write them.
     Save,
+}
+
+#[derive(Subcommand, PartialEq, Eq, Debug)]
+pub enum Forget {
+    /// Forget the portal password and the O2 device of an account.
+    Account { name: String },
+    /// Forget the password of the mail server.
+    Mail,
+}
+
+impl Forget {
+    fn account(&self) -> Option<&str> {
+        match self {
+            Self::Account { name } => Some(name),
+            Self::Mail => None,
+        }
+    }
 }
 
 #[derive(Subcommand, PartialEq, Eq, Debug)]
@@ -238,10 +267,15 @@ impl Request {
         if command == Command::TestMail && config.mail.is_none() {
             return Err(misconfigured("test-mail requires a [mail] section"));
         }
-        if command == Command::Check(Check::Mail { draft: false }) && config.mail.is_none() {
-            return Err(misconfigured("check mail requires a [mail] section"));
+        if matches!(
+            command,
+            Command::Check(Check::Mail { draft: false }) | Command::Forget(Forget::Mail)
+        ) && config.mail.is_none()
+        {
+            return Err(misconfigured("This command requires a [mail] section"));
         }
-        if let Command::Check(Check::Account { name, draft: false }) = &command
+        if let Command::Check(Check::Account { name, draft: false })
+        | Command::Forget(Forget::Account { name }) = &command
             && !config.accounts.iter().any(|a| a.name == *name)
         {
             return Err(invalid("Unknown account name"));

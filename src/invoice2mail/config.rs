@@ -11,6 +11,7 @@ use crate::reason::{Code, Reason};
 use crate::sources::SourceKind;
 
 pub struct Config {
+    pub trial: bool,
     pub archive: PathBuf,
     pub state: PathBuf,
     pub accounts: Vec<Account>,
@@ -236,6 +237,7 @@ impl Config {
     /// For commands that work before a configuration exists.
     pub fn blank() -> Self {
         Self {
+            trial: false,
             archive: PathBuf::new(),
             state: PathBuf::new(),
             accounts: Vec::new(),
@@ -336,6 +338,7 @@ impl Config {
             "send_mail requires a [mail] section"
         );
         Ok(Self {
+            trial: input.trial,
             archive,
             state,
             accounts,

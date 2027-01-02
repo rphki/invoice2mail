@@ -59,6 +59,7 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 | `cancelled` | the user cancelled a question |
 | `busy` | another run is active |
 | `history_missing` | there is no database yet |
+| `not_a_trial` | `reset --trial` was used with real data |
 | `failed` | anything else |
 
 ### Updates
@@ -86,7 +87,7 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 | `settings` | | an object, see *Unsaved settings* |
 | `confirmation` | `topic`, `data`, and `text` in English | `true` or `false` |
 
-Topics are `resend` (send an invoice again) and `discard` (discard mail that the settings no longer permit, `code` names the cause). Without an answer of `true` nothing is changed.
+Topics are `resend` (send an invoice again), `discard` (discard mail that the settings no longer permit, `code` names the cause), `forget` (`account` is `null` for the mail password), `reset` and `discard_trial` (`invoices` is their number). Without an answer of `true` nothing is changed.
 
 The program waits for the answer. There is never more than one open question.
 
@@ -107,6 +108,10 @@ Passwords and codes appear in no message, log or error. Input that is not unders
 | `runs` | `runs`, newest first, each with `result` as above or `null` if the run never finished, and `last_complete`: the last `run` over all accounts without problems. `code` is `null` in old entries |
 | `check account NAME` | `since`, `invoices` with date and number, `problems` of the listing |
 | `check mail` | empty |
+| `forget account NAME`, `forget mail` | empty. `success` is `false` if the user declined, also below |
+| `reset` | `backup`: new path of the old database, `null` if declined |
+| `reset --trial` | `trial`: `deleted` PDFs and `kept` ones whose content was changed, `null` if declined |
+| `update-database` | empty |
 | `settings show`, `settings save` | see *Changing the settings* |
 | `check folder PATH` | `path` resolved, `exists`, `empty`. A new archive needs an empty folder |
 | `resolve` | `id` and the new `status` |
@@ -135,7 +140,11 @@ A check that works has the same effect on the keyring as a run: a password that 
 
 If the change would block mail that is still waiting, the program asks for a `confirmation` with the topic `discard` first. Without `true`, nothing is written, and the result has `success: false` and a `revision` of `null`. Otherwise `revision` is the new one.
 
-`trial = true` in the configuration marks a trial.
+### Trial and reset
+
+`trial = true` in the configuration marks a trial. `reset --trial` deletes its database and the PDFs recorded there, and refuses an unmarked configuration or the default database. Other files, the folder of the archive, the configuration and the lock file `NAME.lock` stay.
+
+`reset` keeps the PDFs, so that the next run needs another, empty archive folder.
 
 ## Not available yet
 
