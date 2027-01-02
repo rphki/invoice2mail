@@ -34,7 +34,7 @@ The local `cargo deny check` uses [deny.toml](deny.toml) to include all features
 | | by hand | the checks on the chosen systems |
 | | as part of a release | everything on Linux, macOS and Windows |
 | `codeql.yml` | weekly, by hand, as part of a release | security scan of the code and the workflows |
-| `release.yml` | a new version in `Cargo.toml` reaches `main`, or by hand | full checks, builds, draft release |
+| `release.yml` | a new version in `Cargo.toml` reaches `main`, or by hand | full checks, builds, draft release. The Linux ARM64 musl build sets `CFLAGS_aarch64_unknown_linux_musl=-mno-outline-atomics` so GCC inlines atomics that would otherwise need libgcc |
 
 Start one by hand under *Actions → workflow → Run workflow*, or with:
 
