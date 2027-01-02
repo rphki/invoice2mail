@@ -4,7 +4,7 @@ The only instruction file for all coding agents (Claude Code, Codex, Cursor and 
 
 invoice2mail: a command line program for Linux, macOS and Windows that downloads invoices from O2 and Vodafone, archives the PDFs locally and delivers them by email. It is a fork of [Papermill](https://github.com/DASPRiD/papermill).
 
-**The rewrite is implemented but not released.** `SPEC.md` describes the intended behaviour and `ARCHITECTURE.md` the code. Real accounts, mailboxes and scheduled sessions are unverified, see [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md).
+**The rewrite is implemented, its first release is 0.3.0.** `SPEC.md` describes the intended behaviour and `ARCHITECTURE.md` the code. Real accounts, mailboxes and scheduled sessions are unverified, see [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md).
 
 | File | What it contains | Read it when |
 |---|---|---|

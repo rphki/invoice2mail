@@ -1,6 +1,6 @@
 [package]
 name = "invoice2mail"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "BSD-2-Clause"
 description = "Download and archive invoices from O2 and Vodafone"
