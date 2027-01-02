@@ -43,7 +43,9 @@ fn state_locked(path: String) -> bool {
 }
 
 #[tauri::command]
-fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    // Blocking dialogs must not run on the main thread: the native picker needs
+    // that thread to show and to return a result. An async command runs off it.
     let folder = app.dialog().file().blocking_pick_folder();
     Ok(folder.map(|p| p.to_string()))
 }

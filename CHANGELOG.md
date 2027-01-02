@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Open the invoice folder dialog in the desktop app without hanging the window on macOS.
 - Build the Linux ARM64 release program. GCC outline atomics in vendored libdbus left the musl link without `__aarch64_ldadd4_sync`.
 
 ## [0.3.0] - 2027-01-02
