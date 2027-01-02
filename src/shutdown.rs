@@ -5,7 +5,7 @@ static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 pub fn install_handler() {
     tokio::spawn(async {
         if tokio::signal::ctrl_c().await.is_ok() {
-            eprintln!(
+            crate::err!(
                 "Received interrupt. Finishing current invoice and exiting… Interrupt again to stop immediately."
             );
             request();
@@ -13,7 +13,7 @@ pub fn install_handler() {
         // A submission can wait minutes for its reply. The next writer marks an
         // abandoned delivery as uncertain, so leaving here is safe.
         if tokio::signal::ctrl_c().await.is_ok() {
-            eprintln!("Interrupted again. Exiting now.");
+            crate::err!("Interrupted again. Exiting now.");
             std::process::exit(1);
         }
     });

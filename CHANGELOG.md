@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Mark scheduled runs with `--unattended` and keep a log with `--log-file`. On Windows, this replaces `cmd.exe` and `< NUL`.
 - Test the setup with `check account`, `check mail` and `check folder`, and list recent runs with `runs`.
 - Added `--json`, which exchanges progress, questions and results as [JSON messages](docs/app-interface.md) for the planned desktop app.
 - Documented the first run, recovery, backup and scheduling on macOS, Linux and Windows.

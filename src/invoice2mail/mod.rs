@@ -42,6 +42,12 @@ struct Args {
     /// Write progress and the result as JSON lines for another program.
     #[arg(long, global = true)]
     json: bool,
+    /// State that nobody can answer questions, as in a scheduled run.
+    #[arg(long, global = true)]
+    unattended: bool,
+    /// Also write the output to this file, limited to about 2 MB in total.
+    #[arg(long, global = true, value_name = "PATH")]
+    log_file: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -134,6 +140,8 @@ pub struct Request {
     pub dry_run: bool,
     /// Another program shows the results and answers the questions.
     pub json: bool,
+    /// Nobody can answer questions, even if there is a terminal.
+    pub unattended: bool,
 }
 
 fn invalid(message: impl std::fmt::Display) -> clap::Error {
@@ -158,6 +166,13 @@ impl Request {
         args: impl IntoIterator<Item = impl Into<OsString> + Clone>,
     ) -> Result<Self, clap::Error> {
         let args = Args::try_parse_from(args)?;
+        // Open the log first, so that it also contains a wrong configuration.
+        if let Some(path) = &args.log_file {
+            crate::log::open(&config::folder(path).map_err(invalid)?);
+        }
+        if args.json && args.unattended {
+            return Err(invalid("--json cannot be used with --unattended"));
+        }
         let command = args.command.unwrap_or_default();
         if args.dry_run && !matches!(command, Command::Run | Command::Download | Command::Send) {
             return Err(invalid("Use --dry-run with run, download or send"));
@@ -211,6 +226,7 @@ impl Request {
             account: args.account,
             dry_run: args.dry_run,
             json: args.json,
+            unattended: args.unattended,
         })
     }
 

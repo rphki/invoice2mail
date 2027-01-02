@@ -9,6 +9,7 @@ use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
 use super::state::{Invoice, Run};
 use super::{Check, Command, Request, check, delivery, mail, report, workflow};
 use crate::prompt::Prompt;
+use crate::{err, out};
 
 /// Runs the command and prints its result. Returns false for exit code 1.
 pub async fn execute(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
@@ -24,16 +25,16 @@ pub async fn execute(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
         Command::Resolve { id, sent, .. } => {
             delivery::resolve(req, id, sent).await?;
             if sent {
-                println!("Invoice {id} marked as sent.");
+                out!("Invoice {id} marked as sent.");
             } else {
-                println!("Invoice {id} queued. The next run or send delivers it.");
+                out!("Invoice {id} queued. The next run or send delivers it.");
             }
             Ok(true)
         }
         Command::Resend { id, yes } => {
             let outcome = delivery::resend(req, id, yes, user, Reporter::new(print)).await?;
             if outcome.is_none() {
-                println!("Nothing was sent.");
+                out!("Nothing was sent.");
             }
             Ok(outcome == Some(DeliveryOutcome::Sent))
         }
@@ -52,9 +53,9 @@ pub async fn execute(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
 fn print(update: &Update) {
     match update {
         Update::EmptyHistory => {
-            eprintln!("Preview: no state database found. Assuming empty invoice history.")
+            err!("Preview: no state database found. Assuming empty invoice history.")
         }
-        Update::Problem(p) => eprintln!("[{}] {}", p.account, p.reason),
+        Update::Problem(p) => err!("[{}] {}", p.account, p.reason),
         Update::WouldArchive {
             account,
             issued_on,
@@ -65,49 +66,55 @@ fn print(update: &Update) {
             } else {
                 "Would download PDF"
             };
-            println!("[{account}] {action} for {issued_on}");
+            out!("[{account}] {action} for {issued_on}");
         }
         Update::Recovered { account } => {
-            eprintln!("[{account}] Existing PDF verified. Check uncertain delivery in outbox.")
+            err!("[{account}] Existing PDF verified. Check uncertain delivery in outbox.")
         }
-        Update::Account(a) => println!(
+        Update::Account(a) => out!(
             "[{} / {}] {} new, {} known, {} recovered, {} queued, {} errors",
-            a.account, a.provider, a.new, a.known, a.recovered, a.queued, a.errors
+            a.account,
+            a.provider,
+            a.new,
+            a.known,
+            a.recovered,
+            a.queued,
+            a.errors
         ),
         Update::Delivery(d) => {
             let (account, id) = (&d.account, d.id);
             match &d.outcome {
-                DeliveryOutcome::Sent => println!("[{account}] Invoice {id} sent"),
+                DeliveryOutcome::Sent => out!("[{account}] Invoice {id} sent"),
                 DeliveryOutcome::Blocked(reason) => {
-                    eprintln!("[{account}] Invoice {id} not sent. {reason}")
+                    err!("[{account}] Invoice {id} not sent. {reason}")
                 }
                 DeliveryOutcome::Rejected(code) => {
-                    eprintln!("[{account}] Invoice {id} rejected (SMTP {code}). It stays queued.")
+                    err!("[{account}] Invoice {id} rejected (SMTP {code}). It stays queued.")
                 }
-                DeliveryOutcome::Uncertain => eprintln!(
+                DeliveryOutcome::Uncertain => err!(
                     "[{account}] Invoice {id} may have been sent. Check the destination, then use resolve."
                 ),
                 DeliveryOutcome::Discarded => {
-                    println!("[{account}] Mail for invoice {id} discarded. The PDF stays archived.")
+                    out!("[{account}] Mail for invoice {id} discarded. The PDF stays archived.")
                 }
-                DeliveryOutcome::WouldSend => println!("[{account}] Would send invoice {id}"),
+                DeliveryOutcome::WouldSend => out!("[{account}] Would send invoice {id}"),
                 DeliveryOutcome::WouldBlock(reason) => {
-                    eprintln!("[{account}] Would block invoice {id}. {reason}")
+                    err!("[{account}] Would block invoice {id}. {reason}")
                 }
             }
         }
-        Update::Kept { account, remedy } => eprintln!(
+        Update::Kept { account, remedy } => err!(
             "[{account}] The mail stays queued and the command stops here. To send it, {remedy}."
         ),
         Update::NotificationFailed(reason) => {
-            eprintln!("Failure notification not sent. {reason}")
+            err!("Failure notification not sent. {reason}")
         }
     }
 }
 
 fn totals(req: &Request, result: &RunResult) {
     if req.command != Command::Send {
-        println!(
+        out!(
             "Downloads: {} accounts, {} errors",
             result.accounts.len(),
             result.problems.len()
@@ -126,11 +133,12 @@ fn totals(req: &Request, result: &RunResult) {
         accounts.entry(&delivery.account).or_default()[column] += 1;
     }
     for (account, [sent, failed, uncertain]) in accounts {
-        println!("[{account}] {sent} sent, {failed} failed, {uncertain} uncertain");
+        out!("[{account}] {sent} sent, {failed} failed, {uncertain} uncertain");
     }
-    println!(
+    out!(
         "Total: {} pending, {} uncertain deliveries",
-        result.pending, result.uncertain
+        result.pending,
+        result.uncertain
     );
 }
 
@@ -140,20 +148,26 @@ fn status(overview: &Overview) -> bool {
         let since = row
             .since
             .map_or_else(|| "removed".into(), |date| date.to_string());
-        print!("[{}] since {since}, ", row.account);
+        let account = &row.account;
         match &row.totals {
-            None => println!(
-                "latest -, archived 0, disabled 0, pending 0, sending 0, uncertain 0, sent 0"
+            None => out!(
+                "[{account}] since {since}, latest -, archived 0, disabled 0, pending 0, sending 0, uncertain 0, sent 0"
             ),
-            Some(t) => println!(
-                "latest {}, archived {}, disabled {}, pending {}, sending {}, uncertain {}, sent {}",
-                t.latest, t.archived, t.disabled, t.pending, t.sending, t.uncertain, t.sent
+            Some(t) => out!(
+                "[{account}] since {since}, latest {}, archived {}, disabled {}, pending {}, sending {}, uncertain {}, sent {}",
+                t.latest,
+                t.archived,
+                t.disabled,
+                t.pending,
+                t.sending,
+                t.uncertain,
+                t.sent
             ),
         }
     }
-    println!("Total: {} accounts", accounts.len());
+    out!("Total: {} accounts", accounts.len());
     if let Some(run) = &overview.last_run {
-        println!("Last run: {}", describe(run));
+        out!("Last run: {}", describe(run));
     }
     !overview.outstanding()
 }
@@ -176,9 +190,9 @@ fn describe(run: &Run) -> String {
 
 fn runs(runs: &Runs) {
     for run in &runs.recent {
-        println!("{}", describe(run));
+        out!("{}", describe(run));
     }
-    println!(
+    out!(
         "Last complete run without problems: {}",
         runs.last_complete.as_ref().map_or("-".into(), describe)
     );
@@ -189,16 +203,16 @@ async fn check(req: &Request, check: &Check, user: Option<&dyn Prompt>) -> Resul
         Check::Account { name, draft } => {
             let found = check::account(req, name, *draft, user).await?;
             for problem in &found.problems {
-                eprintln!("[{name}] {problem}");
+                err!("[{name}] {problem}");
             }
             for invoice in &found.invoices {
-                println!(
+                out!(
                     "{}\t{}",
                     invoice.issued_on,
                     invoice.invoice_number.escape_default()
                 );
             }
-            println!(
+            out!(
                 "Signed in. {} invoices since {}",
                 found.invoices.len(),
                 found.since
@@ -206,13 +220,13 @@ async fn check(req: &Request, check: &Check, user: Option<&dyn Prompt>) -> Resul
         }
         Check::Mail { draft } => {
             check::mail(req, *draft, user).await?;
-            println!("Signed in to the mail server. Nothing was sent.");
+            out!("Signed in to the mail server. Nothing was sent.");
         }
         Check::Folder { path } => {
             let found = check::folder(path)?;
-            println!("PDFs can be stored in {}", found.path.display());
+            out!("PDFs can be stored in {}", found.path.display());
             if !found.empty {
-                println!("The folder is not empty. A new archive needs an empty one.");
+                out!("The folder is not empty. A new archive needs an empty one.");
             }
         }
     }
@@ -220,21 +234,24 @@ async fn check(req: &Request, check: &Check, user: Option<&dyn Prompt>) -> Resul
 }
 
 fn list(rows: &[Invoice]) -> bool {
-    println!("ID\tAccount\tPath\tStatus");
+    out!("ID\tAccount\tPath\tStatus");
     for row in rows {
-        println!(
+        out!(
             "{}\t{}\t{}\t{}",
-            row.id, row.account, row.relative_path, row.mail_status
+            row.id,
+            row.account,
+            row.relative_path,
+            row.mail_status
         );
     }
-    println!("Total: {} invoices", rows.len());
+    out!("Total: {} invoices", rows.len());
     !rows.iter().any(Invoice::outstanding)
 }
 
 fn outbox(rows: &[Invoice]) -> bool {
-    println!("ID\tAccount\tDate\tNumber\tRecipient\tStatus\tAttempts\tLast error");
+    out!("ID\tAccount\tDate\tNumber\tRecipient\tStatus\tAttempts\tLast error");
     for row in rows {
-        println!(
+        out!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             row.id,
             row.account,
@@ -246,22 +263,22 @@ fn outbox(rows: &[Invoice]) -> bool {
             row.last_error.as_deref().unwrap_or("-")
         );
     }
-    println!("Total: {} outstanding deliveries", rows.len());
+    out!("Total: {} outstanding deliveries", rows.len());
     rows.is_empty()
 }
 
 fn test_mail(req: &Request, outcome: Outcome) -> bool {
     match outcome {
-        Outcome::Accepted => println!(
+        Outcome::Accepted => out!(
             "The SMTP server accepted the test message for {}. Check that it arrives.",
             req.config.mail.as_ref().map_or("-", |mail| &mail.to)
         ),
         Outcome::Rejected(code) => {
-            eprintln!("The SMTP server rejected the test message (SMTP {code}).")
+            err!("The SMTP server rejected the test message (SMTP {code}).")
         }
-        Outcome::Unknown => eprintln!(
-            "The connection ended without a final reply. The test message may have been sent."
-        ),
+        Outcome::Unknown => {
+            err!("The connection ended without a final reply. The test message may have been sent.")
+        }
     }
     outcome == Outcome::Accepted
 }

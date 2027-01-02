@@ -18,7 +18,7 @@ Implemented in small steps, each with its own pull request:
 - [x] Stable codes for problems, blocked deliveries and errors. Still open: the saved `last_error` of an invoice has only a text, a code there needs a migration
 - [x] Questions, answers and cancelling over standard input
 - [x] `check` and `runs`
-- [ ] `--unattended` and `--log-file`
+- [x] `--unattended` and `--log-file`. Not yet tried in the Windows Task Scheduler
 - [ ] `settings show` and `settings save`
 - [ ] `forget`, `reset` and `update-database`
 

@@ -132,7 +132,7 @@ On every run, list the available invoices and filter by issue date. The current 
 ## 3. Command line
 
 ```text
-invoice2mail [--config PATH] [--account NAME] [--dry-run] [--json] [COMMAND]
+invoice2mail [--config PATH] [--account NAME] [--dry-run] [--json | --unattended] [--log-file PATH] [COMMAND]
 ```
 
 | Command | Behavior |
@@ -267,7 +267,7 @@ A failed scheduled run is easy to miss on a desktop computer. If `run` or `send`
 - Use a fresh database in a separate location when switching from Papermill. If the legacy `uploaded_invoices` table exists, stop with a migration notice. A previous sink delivery does not establish email submission. Leave Papermill's configuration and database untouched.
 - Set each account's `since` to the first invoice date that still needs processing. Review the queue before the first send. If only some invoices from that day were already handled, reconcile them manually before enabling automated delivery.
 - Back up the configuration, archive, and SQLite database together while invoice2mail is not running. Include `state.db-wal` if it exists. A restored older database cannot know what was sent after the backup. Invoices whose PDFs are still in the archive become `uncertain`. If the PDFs are missing too, they are downloaded and sent again. If a populated archive has no corresponding database, block the first write and explain how to restore the database or select a new archive. PDFs alone cannot reconstruct delivery history.
-- Standard input that is not a terminal marks a run as unattended. On Windows, redirect it from `NUL` in the scheduled task. After a successful interactive run, schedule a daily `invoice2mail` run in the same user session and monitor its exit code and diagnostics. Never log credentials, tokens, PDF contents, or full portal responses. Create the archive, database, and any log files so that only the current user can read them where the platform supports it. Keep real configuration, archives, and local state out of version control.
+- Standard input that is not a terminal marks a run as unattended. `--unattended` states it explicitly, which a scheduled task on Windows needs because its window counts as a terminal. `--log-file PATH` adds timestamps and writes the output to a file as well, including failures before the database opens. At 1 MB the file moves to `PATH.1`. If the log cannot be written, the run continues. After a successful interactive run, schedule a daily `invoice2mail` run in the same user session and monitor its exit code and diagnostics. Never log credentials, tokens, PDF contents, or full portal responses. Create the archive, database, and any log files so that only the current user can read them where the platform supports it. Keep real configuration, archives, and local state out of version control.
 
 ## 8. Acceptance criteria
 
