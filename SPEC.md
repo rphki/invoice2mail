@@ -12,6 +12,8 @@ This document describes the CLI as designed and implemented. [IM-0011](change-sp
 
 invoice2mail is a fork of [Papermill by DASPRiD](https://github.com/DASPRiD/papermill), based on version 0.2.0. Papermill provides the portal clients and supports routing documents to multiple destinations. This fork focuses on one common workflow: archive every invoice and optionally forward it by email.
 
+A desktop app for people who never open a terminal starts the same command line program and shows its results. The command line program remains available on its own.
+
 The first release targets Vodafone Germany and O2 Germany. Keep the provider code under `src/sources/vodafone/` and `src/sources/o2/` to make upstream fixes easier to incorporate. Each provider handles authentication, lists invoices, and downloads a selected document. New providers implement the same interface. They need no knowledge of SMTP, SQLite, the keyring, or archive layout.
 
 The inherited interface needs two changes. Pass credentials into the provider and return new device credentials to the caller, which decides whether to store them. Replace the single `InvalidCredentials` error with distinct errors for a rejected password, an expired or rejected session, and required verification. After an expired session, sign in again once with the same credentials. If that fails too, stop processing the account for this run.

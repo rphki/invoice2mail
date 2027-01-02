@@ -14,6 +14,8 @@ brew install actionlint                  # only needed for changes to .github/
 
 Rust comes from [rustup](https://rustup.rs). If `cargo` is not on the `PATH`, run `. "$HOME/.cargo/env"`. On Linux, `cargo` also needs a C compiler.
 
+The desktop app also needs Node.js. Once per clone: `npm --prefix app install`. Start it with `scripts/bundle-cli.sh` and then `npm --prefix app exec tauri dev`.
+
 The local `cargo deny check` uses [deny.toml](deny.toml) to include all features, matching the GitHub dependency job. Run `cargo deny --all-features check` to request that scope explicitly.
 
 ## A change

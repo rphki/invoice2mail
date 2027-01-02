@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Invoice2mail",
+  "version": "0.3.0",
+  "identifier": "com.rphki.invoice2mail",
+  "build": {
+    "beforeDevCommand": "../scripts/bundle-cli.sh && npm --prefix ../app run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "../scripts/bundle-cli.sh release && npm --prefix ../app run build",
+    "frontendDist": "../app/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Invoice2mail",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 800,
+        "minHeight": 560
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": ["binaries/invoice2mail-cli"]
+  }
+}

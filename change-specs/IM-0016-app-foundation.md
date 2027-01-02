@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: implemented
 updated: 2027-01-02
 ---
 
@@ -30,9 +30,8 @@ These principles apply to all specs of the app, IM-0016 to IM-0020:
 
 - An app window with navigation, in German and English.
 - The connection to the bundled command line program through [IM-0021](IM-0021-app-interface.md).
-- A test of saved passwords and folder access on macOS.
 
-Not included: the finished screens, which follow in the next specs, and a split of the existing code into several crates. The app is not released before setup works without a terminal.
+Not included: the finished screens, which follow in the next specs, a split of the existing code into several crates, and the signed Mac test of saved passwords and folder access, which is [IM-0022](IM-0022-macos-app-build.md). The app is not released before setup works without a terminal.
 
 ## Behaviour
 
@@ -88,8 +87,6 @@ schedule     -- starts -->       +---------->  database, PDFs, configuration
 ## Acceptance criteria
 
 - Apart from the additions in IM-0021, the command line program is unchanged.
-- Signed test builds on a Mac show: a password saved through the app can be read by a scheduled run without a question, also after an update to a newer build. Access to an invoice folder in Google Drive works for both.
-- The switch from the existing unsigned copy to the bundled one is tested, and the questions macOS asks are documented. If the tests fail, settle the approach before continuing.
 - No console window appears on Windows when the app starts the command line program.
 - A crash or a forced end of the app leaves no damaged state.
 - The app opens with an existing configuration and database and changes neither, apart from pending migrations.

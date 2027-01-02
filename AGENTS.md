@@ -2,9 +2,9 @@
 
 The only instruction file for all coding agents (Claude Code, Codex, Cursor and others) and people working in this repository.
 
-invoice2mail: a command line program for Linux, macOS and Windows that downloads invoices from O2 and Vodafone, archives the PDFs locally and delivers them by email. It is a fork of [Papermill](https://github.com/DASPRiD/papermill).
+invoice2mail: a command line program for Linux, macOS and Windows that downloads invoices from O2 and Vodafone, archives the PDFs locally and delivers them by email. A desktop app controls that program. It is a fork of [Papermill](https://github.com/DASPRiD/papermill).
 
-**The rewrite is implemented, its first release is 0.3.0.** `SPEC.md` describes the intended behaviour and `ARCHITECTURE.md` the code. Real accounts, mailboxes and scheduled sessions are unverified, see [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md).
+**The rewrite is implemented, its first release is 0.3.0.** The desktop app is in the repository. `SPEC.md` describes the intended behaviour and `ARCHITECTURE.md` the code. Real accounts, mailboxes and scheduled sessions are unverified, see [IM-0011](change-specs/IM-0011-finalize-invoice2mail.md). The signed Mac test of the app is [IM-0022](change-specs/IM-0022-macos-app-build.md).
 
 | File | What it contains | Read it when |
 |---|---|---|
@@ -75,9 +75,8 @@ The selection, defined in the script (keep both in step):
 | `scripts/`, `.githooks/` | Bash syntax |
 | `deny.toml` | `cargo deny check` |
 | `Cargo.toml`, `Cargo.lock` | the Rust checks and `cargo deny check` |
+| `app/`, `src-tauri/` | the Rust checks, Clippy and tests of `src-tauri`, frontend lint, and outside a commit also frontend tests, the frontend build and `npm audit` |
 | anything else | the Rust checks: `cargo fmt`, Clippy, tests |
-
-This repository has no frontend, so the npm audit and the frontend checks named in the shared section do not apply.
 
 ## Rules
 
