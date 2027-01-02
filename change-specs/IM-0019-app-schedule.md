@@ -23,6 +23,8 @@ Turn on, change and turn off one daily run, take over an existing manual schedul
 
 ## Behaviour
 
+The sketches are in [docs/app-design.md](../docs/app-design.md#history).
+
 ### Automatic run
 
 ```text

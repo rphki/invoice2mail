@@ -26,6 +26,8 @@ Not included: new providers, mail sign-in with OAuth, several recipients, moving
 
 ## Behaviour
 
+The sketches are in [docs/app-design.md](../docs/app-design.md#setup-and-settings-one-page).
+
 The page has five sections below each other and a bar at the bottom that stays visible. Each section explains in one or two sentences what is needed and why. Whether an entry works is shown next to it.
 
 ```text

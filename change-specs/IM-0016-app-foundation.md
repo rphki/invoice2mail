@@ -17,6 +17,8 @@ A desktop app for Linux, macOS and Windows becomes the remote control for the co
 
 The command line program suits automation but shuts out most people. Copying an example configuration to a hidden folder, editing it and writing a schedule file by hand is not acceptable for them. The app takes over all of that and explains itself.
 
+[docs/app-design.md](../docs/app-design.md) contains the agreed draft with sketches of all screens and diagrams of the flows.
+
 These principles apply to all specs of the app, IM-0016 to IM-0020:
 
 - **Nothing is implied.** The app shows what is set up, where files are, what happened and what happens next. Nobody needs to know what a cron job is.

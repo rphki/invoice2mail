@@ -23,6 +23,8 @@ The areas Overview and Invoices with their actions. Changing settings follows in
 
 ## Behaviour
 
+The sketches are in [docs/app-design.md](../docs/app-design.md#overview).
+
 ### Overview
 
 One sentence at the top says whether everything is fine or what needs attention, with the matching button. Below it:
