@@ -8,13 +8,15 @@ invoice2mail downloads O2 and Vodafone invoices (Germany), archives the original
 
 ## Install
 
-Install Rust from [rustup](https://rustup.rs) and build the program:
+Download the program for your system from the [releases](https://github.com/rphki/invoice2mail/releases) and unpack it. The programs are not signed. If macOS refuses to start it, run `xattr -d com.apple.quarantine invoice2mail` in its folder. On Windows, SmartScreen may ask for confirmation.
+
+Or build it yourself. Install Rust from [rustup](https://rustup.rs) and build the program:
 
 ```sh
 cargo build --locked --release
 ```
 
-Copy `target/release/invoice2mail` (`invoice2mail.exe` on Windows) to a permanent place, for example `~/.local/bin`. The scheduled job should use the same file as your manual runs, because the keyring may ask again for a different program.
+Copy `invoice2mail` (`invoice2mail.exe` on Windows, in `target/release` if you built it) to a permanent place, for example `~/.local/bin`. The scheduled job should use the same file as your manual runs, because the keyring may ask again for a different program.
 
 You need a desktop session with an unlocked keyring: Keychain on macOS, Credential Manager on Windows or a Secret Service such as GNOME Keyring on Linux. Servers without a desktop are not supported.
 
