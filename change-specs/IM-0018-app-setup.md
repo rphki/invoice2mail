@@ -37,7 +37,6 @@ v 3  Folder
      Where should the PDFs go?
      [ Google Drive / Invoices ]  [ Choose ]
      ok  Saving works
-     Tip: in Google Drive you have them everywhere.
 > 4  Mail           still open
 > 5  Automatic run  still open
 -----------------------------------------------------
@@ -55,7 +54,7 @@ v 3  Folder
 
 1. **Account.** Choose O2 or Vodafone, enter login and password and sign in. If O2 asks for an SMS code, the field appears directly below the password. The app shows whether it worked and how many invoices it found. Further accounts can be added.
 2. **Start date.** A date picker for the first invoice to fetch. Below it, the app lists which invoices are included and which are before the date, without downloading anything.
-3. **Folder.** The system's folder dialog. If Google Drive is installed, the app suggests a folder there, with the hint that the PDFs are then available everywhere and are uploaded to Google. Any other folder is possible.
+3. **Folder.** The system's folder dialog. Any folder is possible, also one in Google Drive. The app does not advertise a cloud service.
 4. **Mail.** A switch decides whether invoices are mailed or only saved. If it is off, the fields disappear. Otherwise enter recipient, mailbox and password. **Test connection** signs in. **Send test message** sends a message without an invoice, to the user's own address by default or to the recipient. For common providers the app fills in the server and explains where to create an app password.
 5. **Automatic run.** A switch and a time, see [IM-0019](IM-0019-app-schedule.md).
 
@@ -120,7 +119,7 @@ Setup can be changed at any time by opening a section, which keeps invoices, his
 
 ## Open questions
 
-- **Google Drive without local copies:** if Drive keeps files only online, sending or checking an older PDF may need a connection. To be tested before the suggestion is offered.
+- **Google Drive without local copies:** if Drive keeps files only online, sending or checking an older PDF may need a connection. To be tested before the release.
 
 ## Doc updates
 
