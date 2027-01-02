@@ -1,0 +1,16 @@
+Copyright 2026 Raphael Kirchner. All rights reserved.
+
+The application icon of Invoice2mail is not covered by the BSD 2-Clause
+License that applies to the rest of this repository. This covers all files
+in this directory:
+
+- icon.svg (source artwork)
+
+It also covers the icon where it appears in the pictures in ../screens/.
+
+No permission is granted to use, copy, modify or distribute the icon, in
+whole or in part, except as part of unmodified copies of this repository
+and of builds published by the copyright holder.
+
+If you fork this project or distribute your own builds, replace the icon
+with your own artwork.

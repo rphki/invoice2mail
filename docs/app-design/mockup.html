@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Invoice2mail: Mockup</title>
+<!--
+Clickable mockup of the desktop app, approved by the maintainer on 2027-01-02.
+Open it in a browser, nothing needs to be installed. All data is invented and nothing is fetched or sent.
+It shows look, texts and flow. It is not the code of the app.
+
+Parameters, for example mockup.html?start=invoices&situation=abbruch&dark=1
+  start      setup, overview, invoices, history, settings, help
+  situation  ok, abbruch (connection broke while sending), sms (O2 asks for a code)
+  system     macOS, Windows, Linux
+  dark       1 or 0, otherwise as set in the system
+  progress   finished sections of the setup, 0 to 5
+  trial      1 shows the result of the trial (with progress=5)
+  about      main or lic opens the About window
+  embedded   1 hides the menu bar
+-->
+<style>
+body{margin:0}
+a{color:#004aad}
+a:hover{color:#00357d}
+.im-win{display:flex;flex-direction:column;height:100vh;background:var(--side);color:var(--text);font:15px/1.45 Inter,system-ui,sans-serif}
+.im{display:flex;flex:1;min-height:0;overflow:hidden;background:var(--bg);color:var(--text);font:15px/1.45 Inter,system-ui,sans-serif;position:relative}
+.im *{box-sizing:border-box}
+.im p,.im dl,.im dd{margin:0}
+.im button,.im input,.im select{font:inherit;color:inherit}
+.im :focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.im-side{width:216px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:24px 12px 16px;display:flex;flex-direction:column;gap:4px}
+.im-side h1{font-size:17px;margin:0 0 18px 12px;letter-spacing:-.01em}
+.im-nav{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border:0;border-radius:9px;background:none;text-align:left;cursor:pointer}
+.im-nav:hover{background:var(--hover)}
+.im-nav[aria-current=page]{background:var(--sel);font-weight:600}
+.im-badge{width:9px;height:9px;border-radius:9px;background:var(--orange)}
+.im-main{flex:1;min-width:0;overflow:auto;padding:36px 44px 44px}
+.im-main h2.big{font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:0}
+.im-main h3{font-size:15px;margin:0}
+.im-b{min-height:40px;padding:0 16px;border:1px solid var(--line2);border-radius:9px;background:var(--bg);cursor:pointer;white-space:nowrap}
+.im-b:hover{background:var(--hover)}
+.im-b.pri{background:var(--pri);border-color:var(--pri);color:var(--onpri);font-weight:600}
+.im-b.pri:hover{filter:brightness(1.12)}
+.im-b:disabled{opacity:.5;cursor:default}
+.im-link{border:0;background:none;padding:4px 0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.im-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.im-col{display:flex;flex-direction:column}
+.im-mut{color:var(--mut)}
+.im-sm{font-size:14px}
+.im-st{display:inline-flex;gap:8px;align-items:center}
+.ok svg,.im-sum.ok{color:var(--green)}
+.im-st.warn{color:var(--otext);font-weight:600}
+.im-st.err svg{color:var(--otext)}
+.im-st.miss,.im-sum.open{color:var(--mut)}
+.im-alert{background:var(--obg);border:1px solid var(--orange);border-radius:12px;padding:18px 20px}
+.im-field{display:flex;flex-direction:column;gap:6px}
+.im-field label,.im-lab{font-size:14px;color:var(--mut)}
+.im input,.im select{min-height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:9px;background:var(--bg);max-width:100%}
+.im-sec{border-bottom:1px solid var(--line)}
+.im-head{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:0;border:0;background:none;text-align:left;cursor:pointer;font-weight:400}
+.im .im-head{font-weight:400}
+.im-chev{color:var(--mut)}
+[aria-expanded=true]>.im-chev{transform:rotate(90deg)}
+.im-num{width:14px;color:var(--mut)}
+.im-title{font-weight:600;width:118px;flex:none}
+.im-sum{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.im-body{padding:2px 0 26px 56px;display:flex;flex-direction:column;gap:18px}
+.im-sw{width:46px;min-height:28px;height:28px;border:0;border-radius:20px;background:var(--line2);padding:3px;display:flex;cursor:pointer}
+.im-sw[aria-checked=true]{background:var(--pri);justify-content:flex-end}
+.im-sw span{width:22px;height:22px;border-radius:20px;background:#fff}
+.im-foot{border-top:1px solid var(--line);background:var(--side);padding:14px 44px}
+.im-tr{display:grid;grid-template-columns:82px minmax(100px,1fr) 212px;gap:10px;align-items:center;width:100%;min-height:48px;padding:6px 12px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer}
+.im-tr:hover{background:var(--hover)}
+.im-tr[aria-pressed=true]{background:var(--sel)}
+.im-tr.run{grid-template-columns:78px 52px minmax(0,1fr)}
+.im-split{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.im-det{flex:1 1 280px;max-width:340px;border-left:1px solid var(--line);padding-left:24px;display:flex;flex-direction:column;gap:16px}
+.im-flow{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr) 28px minmax(0,1fr);gap:12px}
+.im-flow>svg{align-self:center;color:var(--mut)}
+.im-box{border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere}
+.im-box>svg{color:var(--pri)}
+.im-over{position:absolute;inset:0;background:rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;padding:20px;z-index:5}
+.im-dlg{background:var(--bg);border-radius:14px;padding:26px 28px;max-width:470px;width:100%;display:flex;flex-direction:column;gap:16px;box-shadow:0 18px 50px rgba(0,0,0,.3)}
+.im-dlg h2{margin:0;font-size:20px}
+.im-toast{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:10px;padding:11px 18px;z-index:6;max-width:90%}
+.im-menu{position:relative;z-index:8;flex:none;display:flex;gap:2px;padding:0 10px;height:32px;align-items:center;border-bottom:1px solid var(--line);font-size:14px}
+.im-menu>span{padding:0 9px;color:var(--mut)}
+.im-menu button{font:inherit;color:inherit;border:0;background:none;padding:0 9px;height:26px;border-radius:6px;cursor:pointer}
+.im-menu button:hover,.im-menu button[aria-expanded=true]{background:var(--sel)}
+.im-pop{position:absolute;top:31px;left:10px;min-width:220px;padding:5px;background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.22)}
+.im-menu .im-pop button{display:block;width:100%;height:32px;text-align:left}
+.im .im-about{background:var(--bg);color:var(--atext);border:1px solid var(--line);border-radius:14px;width:min(520px,100%);padding:26px 28px 28px;font-size:14px;line-height:1.45;outline:none;box-shadow:0 18px 50px rgba(0,0,0,.3)}
+.im-about.lic{width:min(820px,100%)}
+.im-about h2{margin:0;font-size:22px;font-weight:650}
+.im-about p{margin:12px 0 0}
+.im-about a,.im-about .lk{color:var(--alink);text-decoration:underline;text-underline-offset:3px}
+.im .im-about .lk{border:0;background:none;padding:0;cursor:pointer}
+.im .im-about a:focus-visible,.im .im-about .lk:focus-visible{outline:none;text-decoration-thickness:2px}
+@media(max-width:760px){.im{flex-direction:column}
+.im-side{width:100%;flex-direction:row;flex-wrap:wrap;padding:12px}
+.im-side h1{width:100%;margin:0 12px 4px}
+.im-side>div{display:none}
+.im-main{padding:24px 18px}
+.im-foot{padding:14px 18px}
+.im-flow{grid-template-columns:minmax(0,1fr)}
+.im-flow>svg{display:none}
+.im-body{padding-left:0}
+.im-det{border:0;padding:0}
+.im-head{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<template id="app">
+<div class="im-win" style="{{theme}}">
+<sc-if value="{{mb.on}}" hint-placeholder-val="{{ false }}">
+<div class="im-menu">
+<sc-if value="{{mb.mac}}" hint-placeholder-val="{{ false }}">
+<button aria-expanded="{{mb.exp}}" onClick="{{mb.flip}}" style="font-weight: 700">Invoice2mail</button><span>Bearbeiten</span><span>Fenster</span></sc-if>
+<sc-if value="{{mb.other}}" hint-placeholder-val="{{ false }}">
+<button aria-expanded="{{mb.exp}}" onClick="{{mb.flip}}">Hilfe</button></sc-if>
+<sc-if value="{{mb.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-pop">
+<button onClick="{{mb.about}}">Über Invoice2mail</button></div></sc-if></div></sc-if>
+<div class="im">
+<nav class="im-side" aria-label="Bereiche">
+<h1 style="display: flex; align-items: center; gap: 8px; margin-left: 6px"><img src="icon/icon.svg" alt="" style="width: 36px; height: 36px">Invoice2mail</h1>
+<button class="im-nav" aria-current="{{nav.overview.cur}}" onClick="{{nav.overview.go}}"><svg class="" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10"></path></svg><span style="flex: 1">Übersicht</span>
+<sc-if value="{{nav.badge}}" hint-placeholder-val="{{ false }}"><span class="im-badge" aria-label="Braucht Aufmerksamkeit"></span></sc-if></button>
+<button class="im-nav" aria-current="{{nav.invoices.cur}}" onClick="{{nav.invoices.go}}"><svg class="" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M6 3h9l4 4v14H6zM14.5 3v5H19M9 12.5h7M9 16.5h7"></path></svg><span style="flex: 1">Rechnungen</span></button>
+<button class="im-nav" aria-current="{{nav.history.cur}}" onClick="{{nav.history.go}}"><svg class="" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 7.5V12l3 2M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.700M4.500 4.500v4.200h4.200"></path></svg><span style="flex: 1">Verlauf</span></button>
+<button class="im-nav" aria-current="{{nav.setup.cur}}" onClick="{{nav.setup.go}}"><svg class="" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.800v4.400M9 14.800v4.400"></path></svg><span style="flex: 1">Einstellungen</span></button>
+<div style="flex: 1"></div>
+<button class="im-nav" aria-current="{{nav.help.cur}}" onClick="{{nav.help.go}}"><svg class="" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17M9.600 9.500a2.400 2.400 0 1 1 3.500 2.200c-.8.4-1.100.9-1.100 1.800M12 16.500v.1"></path></svg><span style="flex: 1">Hilfe</span></button></nav>
+<sc-if value="{{is.overview}}" hint-placeholder-val="{{ false }}">
+<main class="im-main">
+<div class="im-col" style="gap: 32px; max-width: 800px">
+<sc-if value="{{o.broken}}" hint-placeholder-val="{{ false }}">
+<div class="im-alert im-col" style="gap: 12px">
+<div class="im-st warn" style="font-size: 17px"><svg class="" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 4 2.800 19.500h18.400zM12 10v4.500M12 17v.1"></path></svg><span>Die Verbindung ist beim Senden abgebrochen.</span></div>
+<p>Es ist unklar, ob die Rechnung „Vodafone Büro, 28.12.2026“ angekommen ist.</p>
+<div>
+<button class="im-b pri" onClick="{{o.showBroken}}">Rechnung ansehen</button></div></div></sc-if>
+<sc-if value="{{o.sms}}" hint-placeholder-val="{{ false }}">
+<div class="im-alert im-col" style="gap: 12px">
+<div class="im-st warn" style="font-size: 17px"><svg class="" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 4 2.800 19.500h18.400zM12 10v4.500M12 17v.1"></path></svg><span>O2 möchte deine Anmeldung per SMS bestätigen.</span></div>
+<p>Seit gestern wurden keine Rechnungen von O2 abgerufen.</p>
+<div>
+<button class="im-b pri" onClick="{{o.sign}}">Jetzt anmelden</button></div></div></sc-if>
+<div class="im-col" style="gap: 20px">
+<h2 class="big" style="display: flex; gap: 12px; align-items: center">
+<sc-if value="{{o.good}}" hint-placeholder-val="{{ false }}"><span style="display: flex; color: var(--green)"><svg class="" aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.500l4.500 4.500L19 7.500"></path></svg></span></sc-if>{{o.head}}</h2>
+<dl style="display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 28px; font-size: 16px"><dt class="im-mut">Automatischer Abruf</dt><dd>{{o.auto}}</dd><dt class="im-mut">Zuletzt erfolgreich</dt><dd>{{o.last}}</dd><dt class="im-mut">Nächster Abruf</dt><dd>{{o.next}}</dd></dl>
+<div class="im-row">
+<button class="{{o.cls}}" disabled="{{o.busy}}" onClick="{{o.fetch}}">{{o.fetchLabel}}</button>
+<button class="im-b" onClick="{{o.preview}}">Vorschau</button></div></div>
+<div class="im-col" style="gap: 14px">
+<h3>So laufen deine Rechnungen</h3>
+<div class="im-flow">
+<div class="im-box"><svg class="" aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M7 18.500h10a4 4 0 0 0 .6-7.950A5.700 5.700 0 0 0 6.700 9.800 4.400 4.400 0 0 0 7 18.500M12 9.500v5.500M9.800 13l2.200 2.200 2.200-2.200"></path></svg>
+<div class="im-lab">Abgeholt bei</div>
+<sc-for list="{{o.accts}}" as="a" hint-placeholder-count="2">
+<div><strong>{{a.name}}</strong>
+<div class="im-mut im-sm">letzte Rechnung {{a.last}}</div></div></sc-for></div><svg class="" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M4 12h16M14 6l6 6-6 6"></path></svg>
+<div class="im-box"><svg class="" aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M3.500 6h6l2 2.500h9V19h-17z"></path></svg>
+<div class="im-lab">Gespeichert in</div><strong>Google Drive / Rechnungen</strong>
+<div>
+<button class="im-b" onClick="{{finder}}">{{finderLabel}}</button></div></div><svg class="" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M4 12h16M14 6l6 6-6 6"></path></svg>
+<div class="im-box"><svg class="" aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M3.500 6h17v12.500h-17zM3.500 7l8.500 6.500L20.500 7"></path></svg>
+<div class="im-lab">Weitergeschickt an</div><strong>{{o.to}}</strong></div></div></div></div></main></sc-if>
+<sc-if value="{{is.invoices}}" hint-placeholder-val="{{ false }}">
+<main class="im-main">
+<div class="im-col" style="gap: 22px">
+<div class="im-row" style="justify-content: space-between">
+<h2 class="big">Rechnungen</h2><input id="suche" type="search" aria-label="Rechnungen suchen" placeholder="Suchen" value="{{f.suche.v}}" onChange="{{f.suche.set}}" style="width: 200px"></div>
+<div class="im-row">
+<button class="im-b" aria-pressed="{{i.allOn}}" style="{{i.allStyle}}" onClick="{{i.all}}">Alle</button>
+<button class="im-b" aria-pressed="{{i.openOn}}" style="{{i.openStyle}}" onClick="{{i.unsent}}">Noch nicht gesendet ({{i.count}})</button></div>
+<div class="im-split">
+<div style="flex: 1.6 1 440px; min-width: 0">
+<div class="im-tr im-lab" style="cursor: default; min-height: 34px; background: none"><span>Datum</span><span>Konto</span><span>Versand</span></div>
+<sc-for list="{{i.rows}}" as="r" hint-placeholder-count="4">
+<button class="im-tr" aria-pressed="{{r.sel}}" onClick="{{r.pick}}"><span>{{r.date}}</span><span>{{r.acct}}</span><span class="im-st {{r.st.tone}}"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="{{r.st.icon}}"></path></svg><span>{{r.st.text}}</span></span></button></sc-for>
+<sc-if value="{{i.empty}}" hint-placeholder-val="{{ false }}">
+<p class="im-mut" style="padding: 20px 12px">Hier ist nichts. Alle Rechnungen sind gesendet, oder die Suche passt zu keiner.</p></sc-if></div>
+<sc-if value="{{i.has}}" hint-placeholder-val="{{ false }}">
+<div class="im-det">
+<div>
+<h3 style="font-size: 18px">{{d.acct}}, {{d.date}}</h3>
+<p class="im-mut im-sm">Nr. {{d.nr}}</p></div>
+<sc-if value="{{d.broken}}" hint-placeholder-val="{{ false }}">
+<div class="im-alert im-col" style="gap: 12px">
+<div class="im-st warn"><svg class="" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M12 4 2.800 19.500h18.400zM12 10v4.500M12 17v.1"></path></svg><span>Verbindung abgebrochen</span></div>
+<p>Es ist unklar, ob die Mail angekommen ist. Schau bei belege@beispiel.de oder in deiner Buchhaltung nach, damit sie nicht doppelt gesendet wird.</p>
+<div class="im-row">
+<button class="im-b" onClick="{{d.arrived}}">Ist angekommen</button>
+<button class="im-b" onClick="{{d.resend}}">Nochmal senden</button></div></div></sc-if>
+<sc-if value="{{d.sent}}" hint-placeholder-val="{{ false }}">
+<div>
+<p>Gesendet am {{d.sentOn}}</p>
+<p class="im-mut">an {{o.to}}</p></div></sc-if>
+<sc-if value="{{d.only}}" hint-placeholder-val="{{ false }}">
+<p>Nur gespeichert, nicht verschickt.</p></sc-if>
+<div class="im-col" style="gap: 10px; align-items: flex-start">
+<button class="im-b" onClick="{{d.pdf}}">PDF öffnen</button>
+<button class="im-b" onClick="{{finder}}">{{finderLabel}}</button>
+<sc-if value="{{d.sent}}" hint-placeholder-val="{{ false }}">
+<button class="im-b" onClick="{{d.resend}}">Nochmal senden</button></sc-if></div></div></sc-if></div></div></main></sc-if>
+<sc-if value="{{is.history}}" hint-placeholder-val="{{ false }}">
+<main class="im-main">
+<div class="im-col" style="gap: 22px">
+<h2 class="big">Verlauf</h2>
+<div class="im-split">
+<div style="flex: 1.6 1 440px; min-width: 0">
+<sc-for list="{{h.rows}}" as="r" hint-placeholder-count="6">
+<button class="im-tr run" aria-pressed="{{r.sel}}" onClick="{{r.pick}}"><span>{{r.day}}</span><span class="im-mut">{{r.time}}</span><span class="im-st {{r.st.tone}}"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="{{r.st.icon}}"></path></svg><span>{{r.st.text}}</span></span></button></sc-for></div>
+<div class="im-det">
+<div>
+<h3 style="font-size: 18px">{{h.d.day}}, {{h.d.time}} Uhr</h3>
+<p class="im-mut im-sm">{{h.d.how}}</p></div>
+<sc-for list="{{h.d.lines}}" as="l" hint-placeholder-count="2">
+<p>{{l.t}}</p></sc-for>
+<sc-if value="{{h.d.sign}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b pri" onClick="{{o.sign}}">Jetzt anmelden</button></div></sc-if>
+<sc-if value="{{h.d.broken}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b pri" onClick="{{o.showBroken}}">Rechnung ansehen</button></div></sc-if>
+<sc-if value="{{h.d.ran}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b" onClick="{{h.log}}">Protokoll ansehen</button></div></sc-if></div></div></div></main></sc-if>
+<sc-if value="{{is.setup}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<div class="im-main">
+<div style="max-width: 720px">
+<h2 class="big">{{g.title}}</h2>
+<p class="im-mut" style="margin: 8px 0 18px">{{g.sub}}</p>
+<section class="im-sec">
+<h2 style="margin: 0; font-size: 16px">
+<button class="im-head" aria-expanded="{{s1.open}}" onClick="{{s1.toggle}}"><svg class="im-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg><span class="im-num">1</span><span class="im-title">Konto</span><span class="im-sum {{s1.tone}}">{{s1.sum}}</span></button></h2>
+<sc-if value="{{s1.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-body">
+<sc-for list="{{acctRows}}" as="a" hint-placeholder-count="1">
+<div><strong>{{a.name}}</strong> <span class="im-mut">{{a.login}}</span>
+<p class="im-st ok" role="status" style="margin: 0"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.500l4.500 4.500L19 7.500"></path></svg><span>Angemeldet, {{a.n}} Rechnungen gefunden</span></p></div></sc-for>
+<sc-if value="{{a.form}}" hint-placeholder-val="{{ false }}">
+<div class="im-field"><label for="anbieter">Anbieter</label><select id="anbieter" value="{{f.anbieter.v}}" onChange="{{f.anbieter.set}}" style="width: 200px"><option value="O2">O2</option><option value="Vodafone">Vodafone</option></select></div>
+<div class="im-field"><label for="login">Benutzername</label>
+<div class="im-row"><input id="login" type="text" value="{{f.login.v}}" onChange="{{f.login.set}}" autocomplete="off" style="width: 340px"></div></div>
+<div class="im-field"><label for="pw">Passwort</label>
+<div class="im-row"><input id="pw" type="password" value="{{f.pw.v}}" onChange="{{f.pw.set}}" autocomplete="off" style="width: 340px">
+<sc-if value="{{a.noSms}}" hint-placeholder-val="{{ false }}">
+<button class="im-b pri" onClick="{{a.sign}}">Anmelden</button></sc-if></div></div>
+<sc-if value="{{a.sms}}" hint-placeholder-val="{{ false }}">
+<div class="im-field"><label for="sms">O2 hat dir eine SMS geschickt. Wie lautet der Code?</label>
+<div class="im-row"><input id="sms" type="text" value="{{f.sms.v}}" onChange="{{f.sms.set}}" autocomplete="off" style="width: 140px">
+<button class="im-b pri" onClick="{{a.confirm}}">Bestätigen</button></div></div></sc-if></sc-if>
+<sc-if value="{{a.canAdd}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-link" onClick="{{a.add}}">Weiteres Konto hinzufügen</button></div></sc-if>
+<sc-if value="{{s1.next}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b" onClick="{{s1.goNext}}">Weiter</button></div></sc-if></div></sc-if></section>
+<section class="im-sec">
+<h2 style="margin: 0; font-size: 16px">
+<button class="im-head" aria-expanded="{{s2.open}}" onClick="{{s2.toggle}}"><svg class="im-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg><span class="im-num">2</span><span class="im-title">Startdatum</span><span class="im-sum {{s2.tone}}">{{s2.sum}}</span></button></h2>
+<sc-if value="{{s2.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-body">
+<div class="im-field"><label for="ab">Rechnungen laden ab</label>
+<div class="im-row"><input id="ab" type="date" value="{{f.ab.v}}" onChange="{{f.ab.set}}" autocomplete="off" style="width: 180px"></div></div>
+<div class="im-col" style="gap: 8px">
+<sc-for list="{{dates}}" as="r" hint-placeholder-count="3"><span class="im-st {{r.tone}}"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="{{r.icon}}"></path></svg><span>{{r.text}}</span></span></sc-for></div>
+<sc-if value="{{s2.next}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b" onClick="{{s2.goNext}}">Weiter</button></div></sc-if></div></sc-if></section>
+<section class="im-sec">
+<h2 style="margin: 0; font-size: 16px">
+<button class="im-head" aria-expanded="{{s3.open}}" onClick="{{s3.toggle}}"><svg class="im-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg><span class="im-num">3</span><span class="im-title">Ordner</span><span class="im-sum {{s3.tone}}">{{s3.sum}}</span></button></h2>
+<sc-if value="{{s3.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-body">
+<p>Wohin sollen die PDFs?</p>
+<sc-if value="{{p.has}}" hint-placeholder-val="{{ false }}">
+<div class="im-col" style="gap: 8px">
+<div class="im-row"><strong>Google Drive / Rechnungen</strong>
+<button class="im-b" onClick="{{p.pick}}">Ändern</button></div>
+<p class="im-st ok" role="status" style="margin: 0"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.500l4.500 4.500L19 7.500"></path></svg><span>Speichern klappt</span></p></div></sc-if>
+<sc-if value="{{p.none}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b pri" onClick="{{p.pick}}">Ordner auswählen</button></div></sc-if>
+<p class="im-mut im-sm">Tipp: In Google Drive hast du sie auf allen Geräten. Die PDFs werden dafür zu Google hochgeladen.</p>
+<sc-if value="{{s3.next}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b" onClick="{{s3.goNext}}">Weiter</button></div></sc-if></div></sc-if></section>
+<section class="im-sec">
+<h2 style="margin: 0; font-size: 16px">
+<button class="im-head" aria-expanded="{{s4.open}}" onClick="{{s4.toggle}}"><svg class="im-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg><span class="im-num">4</span><span class="im-title">E-Mail</span><span class="im-sum {{s4.tone}}">{{s4.sum}}</span></button></h2>
+<sc-if value="{{s4.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-body">
+<div class="im-row">
+<button class="im-sw" role="switch" aria-checked="{{m.on}}" aria-label="Rechnungen per E-Mail weiterschicken" onClick="{{m.flip}}"><span></span></button><span>Rechnungen per E-Mail weiterschicken</span></div>
+<sc-if value="{{m.on}}" hint-placeholder-val="{{ false }}">
+<div class="im-field"><label for="an">Senden an</label>
+<div class="im-row"><input id="an" type="email" value="{{f.an.v}}" onChange="{{f.an.set}}" autocomplete="off" style="width: 340px"></div></div>
+<div class="im-field"><label for="post">Dein Postfach</label>
+<div class="im-row"><input id="post" type="email" value="{{f.post.v}}" onChange="{{f.post.set}}" autocomplete="off" style="width: 340px"></div></div>
+<div class="im-field"><label for="mpw">Passwort des Postfachs</label>
+<div class="im-row"><input id="mpw" type="password" value="{{f.mpw.v}}" onChange="{{f.mpw.set}}" autocomplete="off" style="width: 340px"></div></div>
+<div class="im-row">
+<button class="im-b" onClick="{{m.test}}">Verbindung testen</button>
+<button class="im-b" onClick="{{m.send}}">Testmail senden</button></div>
+<sc-if value="{{m.tested}}" hint-placeholder-val="{{ false }}">
+<p class="im-st ok" role="status" style="margin: 0"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.500l4.500 4.500L19 7.500"></path></svg><span>Verbindung klappt</span></p></sc-if>
+<sc-if value="{{m.mailed}}" hint-placeholder-val="{{ false }}">
+<p class="im-st ok" role="status" style="margin: 0"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 12.500l4.500 4.500L19 7.500"></path></svg><span>Testmail an {{f.post.v}} verschickt</span></p></sc-if></sc-if>
+<sc-if value="{{s4.next}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b" onClick="{{s4.goNext}}">Weiter</button></div></sc-if></div></sc-if></section>
+<section class="im-sec">
+<h2 style="margin: 0; font-size: 16px">
+<button class="im-head" aria-expanded="{{s5.open}}" onClick="{{s5.toggle}}"><svg class="im-chev" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 6l6 6-6 6"></path></svg><span class="im-num">5</span><span class="im-title">Automatik</span><span class="im-sum {{s5.tone}}">{{s5.sum}}</span></button></h2>
+<sc-if value="{{s5.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-body">
+<div class="im-row">
+<button class="im-sw" role="switch" aria-checked="{{t.on}}" aria-label="Automatisch abrufen" onClick="{{t.flip}}"><span></span></button><span>Automatisch abrufen</span></div>
+<sc-if value="{{t.on}}" hint-placeholder-val="{{ false }}">
+<div class="im-field"><label for="zeit">Täglich um</label>
+<div class="im-row"><input id="zeit" type="time" value="{{f.zeit.v}}" onChange="{{f.zeit.set}}" autocomplete="off" style="width: 130px"></div></div>
+<p class="im-mut im-sm">Schläft der Computer, wird es beim Aufwachen nachgeholt.</p></sc-if>
+<sc-if value="{{s5.next}}" hint-placeholder-val="{{ false }}">
+<div>
+<button class="im-b" onClick="{{s5.goNext}}">Weiter</button></div></sc-if></div></sc-if></section>
+<sc-if value="{{g.conf}}" hint-placeholder-val="{{ false }}">
+<div class="im-col" style="gap: 14px; padding-top: 30px">
+<h3>Dateien auf diesem Computer</h3>
+<sc-for list="{{files}}" as="x" hint-placeholder-count="3">
+<div class="im-row" style="justify-content: space-between">
+<div>{{x.n}} <span class="im-mut im-sm" style="margin-left: 8px">{{x.p}}</span></div>
+<button class="im-link" onClick="{{finder}}">{{finderLabel}}</button></div></sc-for></div>
+<div class="im-col" style="gap: 10px; padding-top: 30px; align-items: flex-start">
+<h3>Ganz neu anfangen</h3>
+<p class="im-mut">Achtung: Alte Rechnungen könnten dann ein zweites Mal verschickt werden.</p>
+<button class="im-b" onClick="{{g.reset}}">Zurücksetzen …</button></div></sc-if></div></div>
+<div class="im-foot">
+<sc-if value="{{pr.done}}" hint-placeholder-val="{{ false }}">
+<div class="im-col" style="gap: 8px; padding: 4px 0 18px; max-width: 720px">
+<h3 style="font-size: 17px">Der Probelauf hat geklappt</h3>
+<sc-for list="{{pr.lines}}" as="r" hint-placeholder-count="3"><span class="im-st {{r.tone}}"><svg class="" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="{{r.icon}}"></path></svg><span>{{r.text}}</span></span></sc-for>
+<p class="im-mut">Das war nur zur Probe. An {{f.an.v}} ging nichts.</p>
+<div class="im-row">
+<button class="im-b" onClick="{{pr.pdfs}}">PDFs ansehen</button>
+<button class="im-b" onClick="{{pr.drop}}">Verwerfen und nochmal</button></div></div></sc-if>
+<div class="im-row" style="max-width: 720px">
+<button class="im-b" disabled="{{pr.off}}" onClick="{{pr.run}}">{{pr.label}}</button><span style="flex: 1">
+<sc-if value="{{g.missing}}" hint-placeholder-val="{{ false }}">
+<button class="im-link im-sm" onClick="{{g.jump}}">Noch offen: {{g.missing}}</button></sc-if></span>
+<button class="im-b pri" disabled="{{g.off}}" onClick="{{g.save}}">{{g.saveLabel}}</button></div></div></div></sc-if>
+<sc-if value="{{is.help}}" hint-placeholder-val="{{ false }}">
+<main class="im-main">
+<div class="im-col" style="gap: 24px; max-width: 640px">
+<h2 class="big">Hilfe</h2>
+<div>
+<h3 style="margin-bottom: 4px">So funktioniert es</h3>
+<p>Invoice2mail meldet sich einmal am Tag bei deinen Anbietern an. Neue Rechnungen speichert es als PDF in deinem Ordner und schickt sie an die Adresse, die du festgelegt hast. Die App muss dafür nicht offen sein.</p></div>
+<div>
+<h3 style="margin-bottom: 4px">Wo liegen meine Daten?</h3>
+<p>Die PDFs liegen in deinem Ordner. Passwörter liegen im Passwortspeicher deines Computers. Alles andere bleibt auf diesem Computer.</p></div>
+<div>
+<h3 style="margin-bottom: 4px">Was heißt „gesendet“?</h3>
+<p>Dein Mailserver hat die Mail angenommen. Ob sie gelesen wurde, kann die App nicht wissen.</p></div>
+<div>
+<h3 style="margin-bottom: 4px">Was heißt „Verbindung abgebrochen“?</h3>
+<p>Die Verbindung ist genau beim Senden abgerissen. Die App sendet dann nicht von selbst noch einmal, damit keine Rechnung doppelt ankommt. Schau kurz nach und entscheide.</p></div>
+<div>
+<h3 style="margin-bottom: 4px">Der Computer war aus. Was nun?</h3>
+<p>Der nächste Abruf holt alles nach. Du kannst auch sofort auf „Jetzt abrufen“ klicken.</p></div></div></main></sc-if>
+<sc-if value="{{dlg.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-over">
+<div class="im-dlg" role="dialog" aria-modal="true" aria-label="{{dlg.title}}">
+<h2>{{dlg.title}}</h2>
+<p>{{dlg.text}}</p>
+<sc-if value="{{dlg.code}}" hint-placeholder-val="{{ false }}">
+<div class="im-field"><label for="code">Code aus der SMS</label><input id="code" value="{{f.sms.v}}" onChange="{{f.sms.set}}" style="width: 160px"></div></sc-if>
+<div class="im-row" style="justify-content: flex-end">
+<sc-if value="{{dlg.cancel}}" hint-placeholder-val="{{ false }}">
+<button class="im-b" onClick="{{dlg.close}}">Abbrechen</button></sc-if>
+<button class="im-b pri" onClick="{{dlg.yes}}">{{dlg.label}}</button></div></div></div></sc-if>
+<sc-if value="{{toast}}" hint-placeholder-val="{{ false }}">
+<div class="im-toast" role="status">{{toast}}</div></sc-if>
+<sc-if value="{{ab.open}}" hint-placeholder-val="{{ false }}">
+<div class="im-over" onClick="{{ab.close}}">
+<div class="{{ab.cls}}" role="dialog" aria-modal="true" aria-label="Über Invoice2mail" tabindex="-1" ref="{{ab.ref}}" onClick="{{ab.keep}}" onKeyDown="{{ab.key}}">
+<sc-if value="{{ab.main}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; justify-content: space-between">
+<div>
+<h2>Invoice2mail</h2>
+<p style="margin: 2px 0 0; color: var(--amut)">Version 0.2.0</p></div><img src="icon/icon.svg" alt="" style="flex: none; width: 104px; height: 104px; margin: -9px -10px -32px 0"></div>
+<p>Copyright 2026 Raphael Kirchner<br>Based on Papermill, copyright 2026 Ben Scholzen (DASPRiD)<br>Licence: BSD-2-Clause • Icon &amp; photo: all rights reserved<br>Powered by 
+<button class="lk" onClick="{{ab.lic}}">open source software</button></p>
+<p><a href="https://github.com/rphki/invoice2mail" target="_blank" rel="noopener">github.com/rphki/invoice2mail</a></p>
+<div style="position: relative; margin-top: 20px; padding: 18px 94px 0 0; border-top: 1px solid var(--line)">
+<p style="margin: 0">Mit KI-Agenten gebaut. Wie das geht, zeige ich<br>in meinen Workshops: <a href="https://rphki.com" target="_blank" rel="noopener">rphki.com</a></p>
+<p>Beratung für Software- und KI-Projekte:<br><a href="https://customwebcode.com" target="_blank" rel="noopener">customwebcode.com</a></p><img src="photo/raphael-kirchner.webp" alt="Raphael Kirchner" style="position: absolute; right: 0; bottom: 0; width: 84px; height: 84px; border-radius: 50%"></div></sc-if>
+<sc-if value="{{ab.list}}" hint-placeholder-val="{{ false }}">
+<h2>Lizenzen von Drittanbietern</h2>
+<p style="color: var(--amut)">Beispiele. In der fertigen App steht hier jede Bibliothek mit Copyright und vollständigem Lizenztext.</p>
+<div style="margin-top: 14px">
+<sc-for list="{{libs}}" as="x" hint-placeholder-count="4">
+<div style="padding: 10px 0; border-bottom: 1px solid var(--line)"><strong>{{x.n}}</strong> {{x.v}} <span style="color: var(--amut)">{{x.l}}</span></div></sc-for></div>
+<div style="display: flex; justify-content: flex-end; margin-top: 22px">
+<button class="im-b" onClick="{{ab.back}}">Zurück</button></div></sc-if></div></div></sc-if></div></div>
+</template>
+<script>
+// A small renderer for the template above: {{path}}, sc-if, sc-for and on… handlers.
+class DCLogic {
+  constructor(props) { this.props = props; this.state = {}; }
+  setState(change) {
+    Object.assign(this.state, typeof change === 'function' ? change(this.state) : change);
+    draw();
+  }
+}
+const OK='M5 12.500l4.500 4.500L19 7.500',WARN='M12 4 2.800 19.500h18.400zM12 10v4.500M12 17v.1',DASH='M6 12h12';
+const INV=[['28.12.2026','Vodafone Büro','V-204417','31.12.'],['12.12.2026','O2 privat','000123','13.12.'],['28.11.2026','Vodafone Büro','V-198230','29.11.'],['12.11.2026','O2 privat','000117','13.11.'],['28.10.2026','Vodafone Büro','V-191054',''],['12.10.2026','O2 privat','000111','']];
+const LIBS=[['lettre','0.11.27','MIT'],['reqwest','0.13.6','MIT oder Apache-2.0'],['sqlx','0.9.1','MIT oder Apache-2.0'],['tokio','1.55.1','MIT']];
+const iso=d=>d.split('.').reverse().join('-');
+class Component extends DCLogic {
+  constructor(p){super(p);this.focusAbout=el=>{if(el&&!this.props.about)el.focus({preventScroll:true});};this.state=this.init(p);}
+  init(p){const s=p.start??'setup',n=s==='setup'?Number(p.progress??0):5,conf=s!=='setup';
+    return{about:p.about??'',menu:false,screen:s==='settings'?'setup':s,conf,fresh:!conf,done:[1,2,3,4,5].map(k=>k<=n),open:[1,2,3,4,5].map(k=>!conf&&(k===n+1)),accts:conf?['O2','Vodafone']:n>0?['O2']:[],form:n<1,sms:false,folder:n>2,mail:true,auto:true,tested:n>3,mailed:n>3,trial:p.trial?'done':'',solved:false,sel:0,run:0,only:false,busy:false,extra:[],dlg:null,toast:'',resent:{},f:{anbieter:'O2',login:'name@beispiel.de',pw:'geheim1234',sms:'',ab:'2026-11-01',an:'belege@beispiel.de',post:'ich@beispiel.de',mpw:'geheim1234',zeit:'06:00',suche:''}};}
+  componentDidUpdate(o){const p=this.props;if(['start','progress','situation','trial','about'].some(k=>o[k]!==p[k]))this.setState(this.init(p));}
+  componentWillUnmount(){clearTimeout(this.t1);clearTimeout(this.t2);}
+  say(t){clearTimeout(this.t1);this.setState({toast:t});this.t1=setTimeout(()=>this.setState({toast:''}),2800);}
+  ask(title,text,label,yes,o={}){this.setState({dlg:{title,text,label,yes,cancel:true,...o}});}
+  fin(k,x={}){const done=[...this.state.done];done[k]=true;this.setState({done,...x});}
+  renderVals(){
+    const s=this.state,p=this.props,dark=p.dark??false,os=p.system??'macOS',sit=s.fresh||s.solved?'ok':(p.situation??'ok'),set=x=>this.setState(x);
+    const f={};for(const k in s.f)f[k]={v:s.f[k],set:e=>{const v=e.target.value;this.setState(z=>({f:{...z.f,[k]:v},...(k==='anbieter'?{sms:false}:{})}));}};
+    const zeit=s.f.zeit.replace(/^0/,'');const names=s.accts.map(a=>a==='O2'?'O2 privat':'Vodafone Büro');
+    const mine=INV.filter(r=>names.includes(r[1])),inn=mine.filter(r=>iso(r[0])>=s.f.ab);
+    const inv=inn.map((r,i)=>{const broken=sit==='abbruch'&&r[2]==='V-204417',only=!s.mail,sentOn=s.resent[r[2]]||(s.fresh?'02.01.':sit!=='abbruch'&&s.solved&&p.situation==='abbruch'&&r[2]==='V-204417'?'02.01.':r[3]);
+      return{date:r[0],acct:r[1],nr:r[2],broken,only,sent:!broken&&!only,sentOn,st:broken?{tone:'warn',icon:WARN,text:'Verbindung abgebrochen'}:only?{tone:'miss',icon:DASH,text:'nur gespeichert'}:{tone:'ok',icon:OK,text:'gesendet '+sentOn}};});
+    const shown=inv.filter(r=>(!s.only||r.broken)&&(r.date+r.acct+r.nr).toLowerCase().includes(s.f.suche.toLowerCase()));
+    const cur=shown.find(r=>r.nr===s.sel)||shown[0];
+    const n=inn.length,re=n===1?'Rechnung':'Rechnungen';
+    const R=(day,time,tone,text,how,lines,x={})=>({day,time,how,lines:lines.map(t=>({t})),ran:true,...x,st:{tone,icon:tone==='ok'?OK:tone==='miss'?DASH:WARN,text}});
+    const none=['O2 privat: keine neuen Rechnungen','Vodafone Büro: keine neuen Rechnungen'];
+    const runs=[...s.extra,...(s.fresh?[R('Heute','9:41','ok',`${n} neu, ${s.mail?n:0} gesendet`,'automatisch',names.map(a=>`${a}: ${inn.filter(r=>r[1]===a).length} neu`))]:[
+      p.situation==='abbruch'?R('Heute','6:00',sit==='ok'?'ok':'warn',sit==='ok'?'1 neu, Versand geklärt':'1 neu, Verbindung abgebrochen','automatisch',['O2 privat: keine neuen Rechnungen','Vodafone Büro: 1 neu',sit==='ok'?'Der Versand ist geklärt.':'Beim Senden ist die Verbindung abgebrochen.'],{broken:sit!=='ok'}):p.situation==='sms'?R('Heute','6:00','err','O2 wollte einen SMS-Code','automatisch',['O2 privat: Anmeldung nicht möglich','Vodafone Büro: keine neuen Rechnungen'],{sign:sit==='sms'}):R('Heute','6:00','ok','keine neuen Rechnungen','automatisch',none),
+      R('1.1.','6:00','miss','ausgefallen, Computer war wohl aus','nicht gestartet',['Der nächste Abruf hat alles nachgeholt.'],{ran:false}),
+      R('31.12.','14:10','ok',p.situation==='abbruch'?'keine neuen Rechnungen':'1 neu, 1 gesendet','von Hand gestartet',p.situation==='abbruch'?none:['O2 privat: keine neuen Rechnungen','Vodafone Büro: 1 neu, gesendet']),
+      R('31.12.','6:00','err','O2 wollte einen SMS-Code','automatisch',['O2 privat: Anmeldung nicht möglich','Um 14:10 Uhr hat es wieder geklappt.']),
+      R('30.12.','6:00','ok','keine neuen Rechnungen','automatisch',none),R('29.12.','6:00','ok','keine neuen Rechnungen','automatisch',none)])];
+    const sums=[s.accts.length>1?s.accts.length+' Konten: '+s.accts.join(', '):'O2, '+s.f.login,`ab ${iso2(s.f.ab)}, ${n} ${re}`,'Google Drive / Rechnungen',s.mail?'an '+s.f.an:'aus, nur speichern',s.auto?'täglich um '+zeit:'aus'];
+    if(s.accts.length===1&&s.accts[0]!=='O2')sums[0]='Vodafone';
+    const S={};[0,1,2,3,4].forEach(k=>{const d=s.done[k],op=s.open[k];S['s'+(k+1)]={open:op,tone:d?'ok':'open',sum:op&&!d?'':d?'✓ '+sums[k]:'noch offen',
+      toggle:()=>{const o=s.open.map((v,j)=>j===k?!v:v&&!s.done[j]),dn=[...s.done];if(!op&&k===4)dn[4]=true;if(!op&&k===1&&s.done[0])dn[1]=true;set({open:o,done:dn});},
+      next:d&&k<4&&!s.done[k+1],goNext:()=>{const o=[...s.open],dn=[...s.done];o[k]=false;o[k+1]=true;if(k===0)dn[1]=true;if(k===3)dn[4]=true;set({open:o,done:dn});}};});
+    const miss=['Konto','Startdatum','Ordner','E-Mail','Automatik'].filter((_,k)=>!s.done[k]);
+    const signed=a=>this.fin(0,{accts:[...s.accts.filter(x=>x!==a),a],form:false,sms:false});
+    const solve=t=>{set({solved:true,dlg:null});this.say(t);};
+    const sign=()=>this.ask('Bei O2 anmelden','O2 hat dir gerade eine SMS geschickt.','Bestätigen',()=>solve('Angemeldet. Der Abruf läuft wieder.'),{code:true});
+    const pill=on=>on?'background: var(--sel); font-weight: 600':'';
+    const go=k=>()=>set({screen:k,dlg:null});
+    const nav={badge:sit!=='ok'};['overview','invoices','history','setup','help'].forEach(k=>nav[k]={cur:s.screen===k?'page':'false',go:!s.conf&&k!=='setup'&&k!=='help'?()=>this.say('Erst einrichten, dann gibt es hier etwas zu sehen.'):go(k)});
+    const ab=s.about,sa=x=>set({about:x,menu:false});
+    const line=(text)=>({tone:'ok',icon:OK,text});
+    const d=s.dlg;
+    return{f,nav,...S,mb:{on:!p.embedded,mac:os==='macOS',other:os!=='macOS',exp:s.menu?'true':'false',open:s.menu,flip:()=>set({menu:!s.menu}),about:()=>sa('main')},
+      ab:{open:!!ab,main:ab==='main',list:ab==='lic',cls:'im-about'+(ab==='lic'?' lic':''),close:()=>sa(''),keep:e=>e.stopPropagation(),key:e=>{if(e.key==='Escape')sa('');},lic:()=>sa('lic'),back:()=>sa('main'),ref:this.focusAbout},
+      libs:LIBS.map(([n,v,l])=>({n,v,l})),theme:dark?'--bg:#1c1c1e;--side:#252528;--text:#f2f2f3;--mut:#adadb5;--line:#3a3a3e;--line2:#57575d;--hover:#2f2f33;--sel:#3a3a40;--pri:#8ab4f0;--onpri:#101c2e;--green:#86e0a2;--orange:#ff914d;--otext:#ffa76f;--obg:#3a2517;--atext:#eceef0;--amut:#a3abb3;--alink:#f0955a;color-scheme:dark':'--bg:#ffffff;--side:#f4f4f6;--text:#1c1c1e;--mut:#5f5f67;--line:#dedee3;--line2:#b9b9c1;--hover:#ebebef;--sel:#e2e2e8;--pri:#004aad;--onpri:#ffffff;--green:#19703a;--orange:#ff914d;--otext:#a84300;--obg:#fff0e6;--atext:#1d2125;--amut:#5b636b;--alink:#b4500f;color-scheme:light',
+      is:Object.fromEntries(['overview','invoices','history','setup','help'].map(k=>[k,s.screen===k])),toast:s.toast,
+      finderLabel:os==='Windows'?'Im Explorer zeigen':os==='Linux'?'Im Ordner zeigen':'Im Finder zeigen',finder:()=>this.say('In der fertigen App öffnet sich hier der Ordner.'),
+      o:{broken:sit==='abbruch',sms:sit==='sms',good:sit==='ok'&&s.auto,cls:sit==='ok'?'im-b pri':'im-b',head:sit!=='ok'?'Sonst läuft alles':s.auto?'Alles läuft':'Der automatische Abruf ist aus',auto:s.auto?'An, täglich um '+zeit+' Uhr':'Aus',last:s.extra.length||s.fresh?'heute, 9:41 Uhr':sit==='ok'&&!s.solved?'heute, 6:00 Uhr':s.solved?'heute, 9:41 Uhr':'31.12., 14:10 Uhr',next:s.auto?'morgen, '+zeit+' Uhr':'keiner geplant',to:s.mail?s.f.an:'Nur gespeichert',busy:s.busy,fetchLabel:s.busy?'Wird abgerufen …':'Jetzt abrufen',
+        fetch:()=>{if(sit==='sms')return sign();set({busy:true});this.t2=setTimeout(()=>{this.setState(z=>({busy:false,extra:[R('Heute','9:41','ok','keine neuen Rechnungen','von Hand gestartet',names.map(a=>a+': keine neuen Rechnungen')),...z.extra]}));this.say('Fertig. Keine neuen Rechnungen.');},1500);},
+        preview:()=>this.ask('Vorschau','Bei einem Abruf würde jetzt nichts Neues geladen und nichts verschickt. Die Vorschau selbst ändert nichts.','Schließen',()=>set({dlg:null}),{cancel:false}),
+        sign,showBroken:()=>set({screen:'invoices',sel:'V-204417',only:false}),accts:names.map(a=>({name:a,last:(mine.find(r=>r[1]===a)||[''])[0]}))},
+      i:{all:()=>set({only:false}),unsent:()=>set({only:true}),allOn:!s.only,openOn:s.only,allStyle:pill(!s.only),openStyle:pill(s.only),count:inv.filter(r=>r.broken).length,rows:shown.map(r=>({...r,sel:r===cur,pick:()=>set({sel:r.nr})})),empty:!shown.length,has:!!cur},
+      d:{...(cur||{}),pdf:()=>this.say('In der fertigen App öffnet sich hier das PDF.'),arrived:()=>solve('Gespeichert. Die Rechnung gilt als gesendet.'),
+        resend:()=>this.ask('Nochmal senden?',`Die Rechnung vom ${cur.date} geht noch einmal an ${s.f.an}.`,'Senden',()=>{set({resent:{...s.resent,[cur.nr]:'02.01.'},...(cur.broken?{solved:true}:{}),dlg:null});this.say('Gesendet.');})},
+      h:{rows:runs.map((r,j)=>({...r,sel:j===s.run,pick:()=>set({run:j})})),d:runs[s.run]||runs[0],log:()=>this.ask('Protokoll','Hier steht später das technische Protokoll dieses Abrufs, zum Lesen und Kopieren.','Schließen',()=>set({dlg:null}),{cancel:false})},
+      acctRows:s.accts.map(a=>({name:a==='O2'?'O2':'Vodafone',login:a==='O2'?s.f.login:'buero@beispiel.de',n:INV.filter(r=>r[1].startsWith(a)).length})),
+      a:{form:s.form,sms:s.sms,noSms:!s.sms,canAdd:!s.form&&s.accts.length<2,add:()=>set({form:true,sms:false,f:{...s.f,anbieter:s.accts[0]==='O2'?'Vodafone':'O2'}}),sign:()=>s.f.anbieter==='O2'?set({sms:true}):signed('Vodafone'),confirm:()=>signed('O2')},
+      dates:mine.map(r=>{const y=iso(r[0])>=s.f.ab;return{tone:y?'ok':'miss',icon:y?OK:DASH,text:`${r[0]}, ${r[1].split(' ')[0]}${y?'':' (liegt davor, wird nicht geladen)'}`};}),
+      p:{has:s.folder,none:!s.folder,pick:()=>s.folder?this.say('In der fertigen App öffnet sich hier die Ordnerauswahl.'):this.fin(2,{folder:true})},
+      m:{on:s.mail,flip:()=>{const dn=[...s.done];dn[3]=s.mail?true:s.tested;set({mail:!s.mail,done:dn});},tested:s.tested,mailed:s.mailed,test:()=>this.fin(3,{tested:true}),send:()=>this.fin(3,{tested:true,mailed:true})},
+      t:{on:s.auto,flip:()=>set({auto:!s.auto})},
+      files:[['Einstellungen','config.toml'],['Datenbank','state.db'],['Protokoll','invoice2mail.log']].map(([a,b])=>({n:a,p:b})),
+      pr:{done:s.trial==='done',off:miss.length>0||s.trial==='run',label:s.trial==='run'?'Probelauf läuft …':'Probelauf',run:()=>{set({trial:'run',open:s.open.map(()=>false)});this.t2=setTimeout(()=>set({trial:'done'}),1500);},drop:()=>{set({trial:''});this.say('Der Probelauf ist verworfen.');},pdfs:()=>this.say('In der fertigen App öffnet sich hier der Testordner.'),lines:[line('Bei '+s.accts.join(' und ')+' angemeldet'),line(`${n} ${re} geladen`),...(s.mail?[line(`${n} ${n===1?'Mail':'Mails'} an dich selbst geschickt (${s.f.post})`)]:[])]},
+      g:{title:s.conf?'Einstellungen':'Invoice2mail einrichten',sub:s.conf?'Klick auf eine Zeile, um etwas zu ändern.':'Füll die Seite von oben nach unten aus. Alles lässt sich später ändern.',conf:s.conf,missing:miss.length>3?miss[0]+' und '+(miss.length-1)+' weitere':miss.join(', '),jump:()=>{const k=s.done.indexOf(false);set({open:s.open.map((v,j)=>j===k)});},off:miss.length>0,saveLabel:s.conf?'Änderungen speichern':'Speichern und einschalten',
+        save:()=>s.conf?this.say('Gespeichert.'):this.ask('Einverstanden?',(s.mail?`${n} ${re} ${n===1?'geht':'gehen'} jetzt an ${s.f.an}.`:`${n} ${re} ${n===1?'wird':'werden'} jetzt gespeichert.`)+(s.auto?` Danach wird täglich um ${zeit} Uhr abgerufen.`:' Automatisch abgerufen wird nicht.'),'Einschalten',()=>set({conf:true,screen:'overview',dlg:null,trial:'',open:s.open.map(()=>false)})),
+        reset:()=>this.ask('Wirklich ganz neu anfangen?','Die App vergisst, was schon verschickt wurde. Alte Rechnungen könnten ein zweites Mal ankommen. Deine PDFs bleiben erhalten.','Neu anfangen',()=>set({...this.init({start:'setup',progress:0})}))},
+      dlg:d?{...d,open:true,close:()=>set({dlg:null})}:{open:false}};
+  }
+}
+function iso2(d){return d.split('-').reverse().join('.');}
+
+const look = (path, scope) => path.split('.').reduce((value, key) => value?.[key], scope);
+const HOLE = /\{\{\s*([\w.$]+)\s*\}\}/g, ONLY = /^\{\{\s*([\w.$]+)\s*\}\}$/;
+const fill = (text, scope) => text.replace(HOLE, (_, path) => look(path, scope) ?? '');
+
+function build(node, scope, parent) {
+  if (node.nodeType === Node.TEXT_NODE) return void parent.append(fill(node.data, scope));
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  const all = (inner, to) => node.childNodes.forEach((child) => build(child, inner, to));
+  const value = (name) => look(ONLY.exec(node.getAttribute(name))[1], scope);
+  if (node.localName === 'sc-if') return void (value('value') && all(scope, parent));
+  if (node.localName === 'sc-for') return value('list').forEach((item) => all({ ...scope, [node.getAttribute('as')]: item }, parent));
+  const element = node.cloneNode(false);
+  element.handlers = {};
+  for (const { name, value: raw } of [...node.attributes]) {
+    const hole = ONLY.exec(raw), found = hole ? look(hole[1], scope) : fill(raw, scope);
+    if (name.startsWith('on')) { element.handlers[name.slice(2)] = found; element.removeAttribute(name); }
+    else if (name === 'ref') { element.ready = found; element.removeAttribute(name); }
+    else if (name === 'disabled') element.toggleAttribute(name, !!found);
+    else element.setAttribute(name, found ?? '');
+  }
+  all(scope, element);
+  parent.append(element);
+}
+
+// Changes the shown page to the new one and keeps focus, scroll position and input.
+const EVENTS = ['click', 'input', 'change', 'keydown'];
+function listen(element) {
+  for (const type of EVENTS) element.addEventListener(type, (event) => {
+    const lazy = ['date', 'time'].includes(element.type) || element.localName === 'select';
+    if (type === 'input' && !lazy) element.handlers.change?.(event);
+    else if (type !== 'input' && (type !== 'change' || lazy)) element.handlers[type]?.(event);
+  });
+}
+function adopt(element) {
+  if (element.nodeType !== Node.ELEMENT_NODE) return;
+  listen(element);
+  if (element.localName === 'select') element.value = element.getAttribute('value');
+  element.childNodes.forEach(adopt);
+  if (element.ready) queueMicrotask(() => element.ready(element));
+}
+function morph(old, next) {
+  if (old.nodeType === Node.TEXT_NODE) { if (old.data !== next.data) old.data = next.data; return; }
+  for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+  for (const { name, value } of next.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  if ('value' in old && next.hasAttribute('value') && old.value !== next.getAttribute('value')) old.value = next.getAttribute('value');
+  old.handlers = next.handlers;
+  children(old, next);
+}
+function children(old, next) {
+  const wanted = [...next.childNodes];
+  wanted.forEach((node, i) => {
+    const now = old.childNodes[i];
+    if (now && now.nodeName === node.nodeName && now.id === node.id && now.className === node.className) morph(now, node);
+    else { adopt(node); now ? now.replaceWith(node) : old.append(node); }
+  });
+  while (old.childNodes.length > wanted.length) old.lastChild.remove();
+}
+
+const query = new URLSearchParams(location.search);
+const props = Object.fromEntries(query);
+for (const flag of ['dark', 'trial', 'embedded']) props[flag] = query.get(flag) === '1';
+if (!query.has('dark')) props.dark = matchMedia('(prefers-color-scheme: dark)').matches;
+const app = new Component(props), template = document.getElementById('app'), root = document.getElementById('root');
+function draw() {
+  const next = document.createElement('div');
+  template.content.childNodes.forEach((node) => build(node, app.renderVals(), next));
+  children(root, next);
+}
+draw();
+</script>
+</body>
+</html>

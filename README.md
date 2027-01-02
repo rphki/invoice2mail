@@ -197,4 +197,4 @@ There is no migration. Use a new database and a new archive, and set `since` to 
 
 [Architecture](ARCHITECTURE.md) · [Specification](SPEC.md) · [Development](WORKFLOW.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md)
 
-Licensed under the [BSD 2-Clause License](LICENSE).
+Licensed under the [BSD 2-Clause License](LICENSE). The [icon](docs/app-design/icon/LICENSE) and the [photo](docs/app-design/photo/LICENSE) of the planned desktop app are excluded: all rights reserved.
