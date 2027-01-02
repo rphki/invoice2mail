@@ -76,6 +76,13 @@ pub struct Invoice {
     pub last_error: Option<String>,
 }
 
+impl Invoice {
+    /// Whether the mail waits for a delivery or a decision.
+    pub fn outstanding(&self) -> bool {
+        matches!(self.mail_status, Status::Pending | Status::Uncertain)
+    }
+}
+
 #[derive(sqlx::Type, Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
 #[strum(serialize_all = "lowercase")]
 #[sqlx(rename_all = "lowercase")]

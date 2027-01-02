@@ -1,0 +1,25 @@
+{"interface":1,"program":"0.2.0","type":"start"}
+{"data":{},"kind":"empty_history","type":"update"}
+{"data":{"account":"o2-work","reason":"Invoice document is missing"},"kind":"problem","type":"update"}
+{"data":{"account":"o2-work","existing":false,"issued_on":"2026-08-01"},"kind":"would_archive","type":"update"}
+{"data":{"account":"o2-work"},"kind":"recovered","type":"update"}
+{"data":{"account":"o2-work","errors":1,"known":2,"new":1,"provider":"O2","queued":1,"recovered":0},"kind":"account","type":"update"}
+{"data":{"account":"o2-work","delivery":{"outcome":"sent"},"id":7},"kind":"delivery","type":"update"}
+{"data":{"account":"o2-work","delivery":{"outcome":"blocked","reason":"Archive file missing"},"id":7},"kind":"delivery","type":"update"}
+{"data":{"account":"o2-work","delivery":{"outcome":"rejected","smtp":550},"id":7},"kind":"delivery","type":"update"}
+{"data":{"account":"o2-work","delivery":{"outcome":"uncertain"},"id":7},"kind":"delivery","type":"update"}
+{"data":{"account":"o2-work","delivery":{"outcome":"discarded"},"id":7},"kind":"delivery","type":"update"}
+{"data":{"account":"o2-work","delivery":{"outcome":"would_send"},"id":7},"kind":"delivery","type":"update"}
+{"data":{"account":"o2-work","delivery":{"outcome":"would_block","reason":"Archive file missing"},"id":7},"kind":"delivery","type":"update"}
+{"data":{"account":"o2-work","remedy":"set send_mail = true for this account again"},"kind":"kept","type":"update"}
+{"data":{"reason":"No final reply"},"kind":"notification_failed","type":"update"}
+{"data":{"accounts":[{"account":"o2-work","errors":1,"known":2,"new":1,"provider":"O2","queued":1,"recovered":0}],"deliveries":[{"account":"o2-work","delivery":{"outcome":"sent"},"id":7},{"account":"o2-work","delivery":{"outcome":"blocked","reason":"Archive file missing"},"id":7},{"account":"o2-work","delivery":{"outcome":"rejected","smtp":550},"id":7},{"account":"o2-work","delivery":{"outcome":"uncertain"},"id":7},{"account":"o2-work","delivery":{"outcome":"discarded"},"id":7},{"account":"o2-work","delivery":{"outcome":"would_send"},"id":7},{"account":"o2-work","delivery":{"outcome":"would_block","reason":"Archive file missing"},"id":7}],"interrupted":false,"pending":1,"problems":[{"account":"o2-work","reason":"Invoice document is missing"}],"uncertain":0},"success":true,"type":"result"}
+{"data":{"accounts":[{"account":"o2-work","since":"2026-08-01","totals":null},{"account":"removed","since":null,"totals":{"archived":3,"disabled":0,"latest":"2026-08-01","pending":1,"sending":0,"sent":2,"uncertain":0}}],"last_run":{"account":null,"command":"run","finished_at":"2026-08-02T06:00:00Z","id":4,"outcome":"problems","started_at":"2026-08-02T06:00:00Z","unattended":true}},"success":true,"type":"result"}
+{"data":{"invoices":[{"account":"o2-work","archived_at":"2026-08-02T06:00:00Z","attempts":1,"id":7,"issued_on":"2026-08-01","last_attempt_at":"2026-08-02T06:00:00Z","last_error":"Rejected (SMTP 550)","number":"001","path":"2026/invoice.pdf","provider":"o2","recipient":"receipts@example.org","sent_at":null,"status":"pending"}]},"success":true,"type":"result"}
+{"data":{"id":7,"status":"sent"},"success":true,"type":"result"}
+{"data":{"delivery":{"outcome":"sent"},"id":7},"success":true,"type":"result"}
+{"data":{"delivery":null,"id":7},"success":true,"type":"result"}
+{"data":{"outcome":"accepted","recipient":"receipts@example.org"},"success":true,"type":"result"}
+{"data":{"outcome":"rejected","recipient":"receipts@example.org","smtp":550},"success":true,"type":"result"}
+{"data":{"outcome":"unknown","recipient":"receipts@example.org"},"success":true,"type":"result"}
+{"error":{"code":"configuration","message":"Missing effective since date"},"success":false,"type":"result"}

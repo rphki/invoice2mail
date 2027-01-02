@@ -10,6 +10,14 @@ pub struct Overview {
     pub last_run: Option<Run>,
 }
 
+impl Overview {
+    /// Whether mail waits for a delivery or a decision.
+    pub fn outstanding(&self) -> bool {
+        let mut totals = self.accounts.iter().filter_map(|a| a.totals.as_ref());
+        totals.any(|t| t.pending + t.uncertain > 0)
+    }
+}
+
 pub struct AccountStatus {
     pub account: String,
     /// Nothing for accounts that are no longer configured.

@@ -132,7 +132,7 @@ On every run, list the available invoices and filter by issue date. The current 
 ## 3. Command line
 
 ```text
-invoice2mail [--config PATH] [--account NAME] [--dry-run] [COMMAND]
+invoice2mail [--config PATH] [--account NAME] [--dry-run] [--json] [COMMAND]
 ```
 
 | Command | Behavior |
@@ -152,6 +152,8 @@ invoice2mail [--config PATH] [--account NAME] [--dry-run] [COMMAND]
 - `--dry-run` applies to `run`, `download`, and `send`. Previewing downloads requires portal login and listing. Do not fetch PDF contents, connect to SMTP, write files or keyring entries, or migrate SQLite. If the database is missing, clearly label the preview as assuming an empty history.
 - `resend` requires confirmation showing the invoice number and recipient, or `--yes`. Apply the usual delivery checks. `resolve` never sends mail. A successful `test-mail` only verifies SMTP acceptance.
 - Print per-account results and a final summary. Send diagnostics to stderr. Exit with `0` on success, `1` on operational failures or unresolved deliveries in scope, and `2` on invalid arguments or configuration. Intentionally queued mail after `download` is expected.
+
+- `--json` applies to every command and is meant for the desktop app. It writes progress and the result as [JSON messages](docs/app-interface.md) and keeps the exit codes. Somebody is present, so a failed run sends no notification.
 
 For a first run, open a terminal in your desktop session. The first download prompts for missing portal passwords and any required SMS code. Inspect the queue before sending. The first delivery prompts for the SMTP password.
 
@@ -248,7 +250,7 @@ Before scheduling runs, verify the recipient's sender allowlist, attachment rule
 
 ### Failure notifications
 
-A failed scheduled run is easy to miss on a desktop computer. If `run` or `send` ends with exit code `1` without an interactive terminal and a `mail` block exists, send one summary email to `notify`. It goes to `to` only if the configuration sets the same address for both.
+A failed scheduled run is easy to miss on a desktop computer. If `run` or `send` ends with exit code `1` without an interactive terminal or `--json` and a `mail` block exists, send one summary email to `notify`. It goes to `to` only if the configuration sets the same address for both.
 
 - Use a distinct subject, such as "invoice2mail: action needed". List each affected account or delivery, a sanitized error, and the command that resolves it. For mail that the configuration no longer permits, this is an interactive `invoice2mail send`. Attach no invoices and include no secrets or portal responses.
 - Send the message directly after both phases. Do not record it in the outbox or retry it. A persistent problem produces one message per scheduled run until it is resolved.

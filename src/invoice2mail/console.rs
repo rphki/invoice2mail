@@ -6,7 +6,7 @@ use chrono::Local;
 use super::mail::Outcome;
 use super::report::Overview;
 use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
-use super::state::{Invoice, Status};
+use super::state::Invoice;
 use super::{Command, Request, delivery, mail, report, workflow};
 use crate::prompt::Prompt;
 
@@ -128,7 +128,6 @@ fn totals(req: &Request, result: &RunResult) {
 
 fn status(overview: &Overview) -> bool {
     let accounts = &overview.accounts;
-    let mut outstanding = false;
     for row in accounts {
         let since = row
             .since
@@ -138,13 +137,10 @@ fn status(overview: &Overview) -> bool {
             None => println!(
                 "latest -, archived 0, disabled 0, pending 0, sending 0, uncertain 0, sent 0"
             ),
-            Some(t) => {
-                outstanding |= t.pending + t.uncertain > 0;
-                println!(
-                    "latest {}, archived {}, disabled {}, pending {}, sending {}, uncertain {}, sent {}",
-                    t.latest, t.archived, t.disabled, t.pending, t.sending, t.uncertain, t.sent
-                );
-            }
+            Some(t) => println!(
+                "latest {}, archived {}, disabled {}, pending {}, sending {}, uncertain {}, sent {}",
+                t.latest, t.archived, t.disabled, t.pending, t.sending, t.uncertain, t.sent
+            ),
         }
     }
     println!("Total: {} accounts", accounts.len());
@@ -163,7 +159,7 @@ fn status(overview: &Overview) -> bool {
             run.outcome
         );
     }
-    !outstanding
+    !overview.outstanding()
 }
 
 fn list(rows: &[Invoice]) -> bool {
@@ -175,9 +171,7 @@ fn list(rows: &[Invoice]) -> bool {
         );
     }
     println!("Total: {} invoices", rows.len());
-    !rows
-        .iter()
-        .any(|row| matches!(row.mail_status, Status::Pending | Status::Uncertain))
+    !rows.iter().any(Invoice::outstanding)
 }
 
 fn outbox(rows: &[Invoice]) -> bool {
