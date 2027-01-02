@@ -16,7 +16,8 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 | `notify.rs` | text and submission of the failure notification |
 | `report.rs` | queries for `status` and `outbox` |
 | `results.rs` | result types and live updates of every command |
-| `console.rs` | the only module that prints results |
+| `console.rs` | prints results as text |
+| `json.rs` | the same results as [JSON messages](docs/app-interface.md) for the desktop app, with a mapping of its own |
 | `state/`, `archive/` | SQLite history and PDF files |
 
 `Request::parse` validates command options, reads the selected TOML file and checks the account filter and mail requirements. It returns Clap errors with exit code 2 for invalid input. It never opens the keyring, contacts a provider or creates files. TOML diagnostics omit input lines and values.
@@ -36,11 +37,11 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 
 ## Results
 
-Commands return data. `run`, `download`, `send` and `resend` also pass every `Update` to a listener while they work, because a run can take minutes. `Reporter` builds the returned `RunResult` from the same updates. `console.rs` prints both and derives the exit code. Reasons are sanitized before they enter a result.
+Commands return data. `run`, `download`, `send` and `resend` also pass every `Update` to a listener while they work, because a run can take minutes. `Reporter` builds the returned `RunResult` from the same updates. `console.rs` prints both and derives the exit code. With `--json`, `json.rs` does the same. It ignores a closed output, so that a run still records what it did. Reasons are sanitized before they enter a result.
 
 ## Questions to the user
 
-`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation.
+`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation. With `--json` nobody is asked yet, but the run counts as attended in the history and sends no notification.
 
 ## SMTP
 

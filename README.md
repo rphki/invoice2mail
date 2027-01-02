@@ -70,6 +70,8 @@ Sign-in to the mail server uses a username and password over verified TLS. Some 
 
 `--account NAME` limits `run`, `download`, `send`, `status` and `outbox` to one account. `--dry-run` previews `run`, `download` and `send`.
 
+`--json` writes the progress and the result for [other programs](docs/app-interface.md) instead of text.
+
 Exit codes: 0 for success, 1 for errors or unresolved deliveries, 2 for invalid arguments or configuration. Treat the output as private.
 
 ## When something goes wrong

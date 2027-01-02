@@ -9,6 +9,7 @@ mod console;
 mod delivery;
 mod discard;
 mod download;
+pub mod json;
 mod mail;
 mod notify;
 mod report;
@@ -37,6 +38,9 @@ struct Args {
     /// Preview downloads and deliveries without changing or sending anything.
     #[arg(long, global = true)]
     dry_run: bool,
+    /// Write progress and the result as JSON lines for another program.
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -86,10 +90,25 @@ pub struct Request {
     pub config: Config,
     pub account: Option<String>,
     pub dry_run: bool,
+    /// Another program shows the results to somebody who is present.
+    pub json: bool,
 }
 
 fn invalid(message: impl std::fmt::Display) -> clap::Error {
     clap::Error::raw(ErrorKind::ValueValidation, format!("{message}\n"))
+}
+
+/// The kind tells a wrong configuration from wrong arguments, see `error_code`.
+fn misconfigured(message: impl std::fmt::Display) -> clap::Error {
+    clap::Error::raw(ErrorKind::Io, format!("{message}\n"))
+}
+
+/// The code of an error from `Request::parse` for the JSON interface.
+pub fn error_code(error: &clap::Error) -> &'static str {
+    match error.kind() {
+        ErrorKind::Io => "configuration",
+        _ => "usage",
+    }
 }
 
 impl Request {
@@ -111,9 +130,9 @@ impl Request {
                 "--account requires run, download, send, status or outbox",
             ));
         }
-        let config = Config::load(args.config.as_deref()).map_err(invalid)?;
+        let config = Config::load(args.config.as_deref()).map_err(misconfigured)?;
         if command == Command::TestMail && config.mail.is_none() {
-            return Err(invalid("test-mail requires a [mail] section"));
+            return Err(misconfigured("test-mail requires a [mail] section"));
         }
         if let Some(name) = &args.account
             && !config.accounts.iter().any(|a| a.name == *name)
@@ -125,6 +144,7 @@ impl Request {
             config,
             account: args.account,
             dry_run: args.dry_run,
+            json: args.json,
         })
     }
 

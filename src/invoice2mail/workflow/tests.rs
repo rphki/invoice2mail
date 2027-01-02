@@ -114,6 +114,12 @@ async fn only_unattended_runs_and_sends_notify() -> Result<()> {
             assert_eq!(fs::read_dir(&f.root)?.count(), 0);
         }
     }
+    // The app shows the problems itself.
+    let mut f = Fixture::new("run");
+    f.req.json = true;
+    let mut post = Outbox::default();
+    assert!(!run(&f, &mut post, true).await?.success);
+    assert!(alerts(&post).is_empty() && !last(&f).await?.unattended);
     let f = Fixture::new("send");
     f.archive("o2-work", &["2026-07-01", "2026-08-01"], false)
         .await?;

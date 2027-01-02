@@ -14,7 +14,8 @@ updated: 2027-01-02
 Implemented in small steps, each with its own pull request:
 
 - [x] Mail addresses may be equal
-- [ ] `--json` with results and progress
+- [x] `--json` with results and progress, see [the messages](../docs/app-interface.md)
+- [ ] Stable codes for problems, blocked deliveries and more errors
 - [ ] Questions, answers and cancelling over standard input
 - [ ] New commands, `--unattended` and `--log-file`
 
