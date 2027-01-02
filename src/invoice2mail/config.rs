@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, anyhow, ensure};
 use chrono::NaiveDate;
 use directories::BaseDirs;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::reason::{Code, Reason};
 use crate::sources::SourceKind;
@@ -25,40 +25,43 @@ pub struct Account {
     pub send_mail: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct File {
-    since: Option<String>,
-    state: Option<String>,
-    archive: Archive,
-    mail: Option<Mail>,
-    accounts: Vec<AccountInput>,
+pub(super) struct File {
+    pub since: Option<String>,
+    pub state: Option<String>,
+    /// Marks a trial, which may be discarded with all its PDFs.
+    #[serde(default)]
+    pub trial: bool,
+    pub archive: Archive,
+    pub mail: Option<Mail>,
+    pub accounts: Vec<AccountInput>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Archive {
-    directory: String,
+pub(super) struct Archive {
+    pub directory: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct AccountInput {
-    name: String,
-    provider: SourceKind,
-    username: String,
-    since: Option<String>,
-    send_mail: bool,
+pub(super) struct AccountInput {
+    pub name: String,
+    pub provider: SourceKind,
+    pub username: String,
+    pub since: Option<String>,
+    pub send_mail: bool,
 }
 
-#[derive(Deserialize, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Encryption {
     StartTls,
     Tls,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Mail {
     pub host: String,
@@ -68,6 +71,15 @@ pub struct Mail {
     pub from: String,
     pub to: String,
     pub notify: Option<String>,
+}
+
+impl Encryption {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::StartTls => "starttls",
+            Self::Tls => "tls",
+        }
+    }
 }
 
 impl Mail {
@@ -204,14 +216,14 @@ fn resolve(value: &Path, base: &Path, home: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-struct Paths {
+pub(super) struct Paths {
     home: PathBuf,
-    config: PathBuf,
-    state: PathBuf,
+    pub config: PathBuf,
+    pub state: PathBuf,
 }
 
 impl Paths {
-    fn new(home: &Path, config: &Path, data: &Path) -> Self {
+    pub fn new(home: &Path, config: &Path, data: &Path) -> Self {
         Self {
             home: home.into(),
             config: config.join("invoice2mail/config.toml"),
@@ -231,21 +243,28 @@ impl Config {
         }
     }
 
-    pub fn load(path: Option<&Path>) -> Result<Self> {
+    /// Returns the default paths and the selected configuration file.
+    pub(super) fn locate(path: Option<&Path>) -> Result<(Paths, PathBuf)> {
         let dirs = BaseDirs::new().context("Cannot locate user directories")?;
         let paths = Paths::new(dirs.home_dir(), dirs.config_dir(), dirs.data_local_dir());
         let file = match path {
             Some(path) => resolve(path, &std::env::current_dir()?, &paths.home)?,
             None => paths.config.clone(),
         };
+        Ok((paths, file))
+    }
+
+    pub fn load(path: Option<&Path>) -> Result<Self> {
+        let (paths, file) = Self::locate(path)?;
         let text = std::fs::read_to_string(&file)
             .map_err(|e| anyhow!("Cannot read {}: {e}", file.display()))?;
         Self::parse(&text, &file, &paths)
     }
 
-    fn parse(text: &str, file: &Path, paths: &Paths) -> Result<Self> {
+    /// Reads the values as written, without checking their meaning.
+    pub(super) fn input(text: &str) -> Result<File> {
         // TOML's normal error display quotes the input, including stray passwords.
-        let input: File = toml::from_str(text).map_err(|e: toml::de::Error| {
+        toml::from_str(text).map_err(|e: toml::de::Error| {
             let at = e
                 .span()
                 .map(|span| {
@@ -265,7 +284,11 @@ impl Config {
                 _ => "Check TOML syntax and field values",
             };
             anyhow!("Invalid configuration{at}. {reason}.")
-        })?;
+        })
+    }
+
+    pub(super) fn parse(text: &str, file: &Path, paths: &Paths) -> Result<Self> {
+        let input = Self::input(text)?;
         let base = file.parent().context("Missing configuration directory")?;
         let local = |value: &str| {
             ensure!(nonblank(value), "Empty or invalid path");

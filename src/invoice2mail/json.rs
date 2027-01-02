@@ -4,14 +4,16 @@
 
 use std::io::Write;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
 use super::check::{self, AccountCheck};
+use super::config::Config;
 use super::mail::{self, Outcome};
 use super::report::{self, Overview, Runs};
 use super::results::{AccountResult, DeliveryOutcome, DeliveryResult};
 use super::results::{Problem, Reporter, RunResult, Update};
+use super::settings::{self, Settings};
 use super::state::{Invoice, Run, Status};
 use super::{Check, Command, Request, delivery, workflow};
 use crate::prompt::Prompt;
@@ -55,7 +57,7 @@ pub async fn execute(
     user: Option<&dyn Prompt>,
     listener: impl Fn(&Value) + Send + 'static,
 ) -> Result<(bool, Value)> {
-    let reporter = Reporter::new(move |event| listener(&update(event)));
+    let mut reporter = Reporter::new(move |event| listener(&update(event)));
     let (ok, data) = match req.command {
         Command::Run | Command::Download | Command::Send => {
             let result = workflow::run(req, user, reporter).await?;
@@ -85,6 +87,18 @@ pub async fn execute(
             (sent, json!({ "id": id, "delivery": outcome }))
         }
         Command::Check(ref target) => (true, check(req, target, user).await?),
+        Command::Settings(ref action) => {
+            let (paths, file) = Config::locate(req.file.as_deref())?;
+            match action {
+                super::Settings::Show => (true, settings(&settings::show(&paths, &file)?)),
+                super::Settings::Save => {
+                    let user = user.context("Nobody can supply the settings")?;
+                    let change = user.settings().await?;
+                    let saved = settings::save(&paths, &file, change, user, &mut reporter).await?;
+                    (saved.is_some(), json!({ "revision": saved }))
+                }
+            }
+        }
         Command::Runs { limit } => (true, runs(&report::runs(req, limit).await?)),
         Command::TestMail => {
             let outcome = mail::test(req, user).await?;
@@ -194,6 +208,16 @@ fn saved_run(run: &Run) -> Value {
         "started_at": run.started_at,
         "finished_at": run.finished_at,
         "outcome": run.outcome.to_string(),
+    })
+}
+
+/// `settings` has the same keys as the configuration file.
+fn settings(found: &Settings) -> Value {
+    json!({
+        "revision": found.revision,
+        "settings": found.values,
+        "paths": { "config": found.config, "archive": found.archive, "state": found.state },
+        "program": env!("CARGO_PKG_VERSION"),
     })
 }
 
