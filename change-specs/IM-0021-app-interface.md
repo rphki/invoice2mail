@@ -9,6 +9,15 @@ updated: 2027-01-02
 - **Previous step:** [IM-0015](IM-0015-discard-deliveries.md)
 - **Next step:** [IM-0016](IM-0016-app-foundation.md)
 
+## Progress
+
+Implemented in small steps, each with its own pull request:
+
+- [x] Mail addresses may be equal
+- [ ] `--json` with results and progress
+- [ ] Questions, answers and cancelling over standard input
+- [ ] New commands, `--unattended` and `--log-file`
+
 ## Summary
 
 The command line program gets a JSON mode and a few commands, so that the desktop app can control it like a remote control. Existing commands, their output and existing schedules stay the same.

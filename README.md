@@ -34,7 +34,7 @@ Linux respects the XDG settings. `--config PATH` selects another file. In that c
 - **`archive.directory`** must be a new, empty folder on a local disk that supports hard links. Avoid folders synchronized by a cloud service. On macOS, scheduled programs may not reach `~/Documents`.
 - **`name`** identifies an account permanently. Renaming it can cause duplicate downloads and emails.
 - **`send_mail = false`** keeps an account's invoices local. If you never send mail, leave out the whole `[mail]` section.
-- **`notify`** receives a message when an unattended run fails. It defaults to `from` and must differ from `to`.
+- **`notify`** receives a message when an unattended run fails. It defaults to `from`. It may be the same address as `to`, but if an automated inbox collects your invoices there, choose another one.
 
 Passwords do not belong in this file. The program asks for them and stores them in the keyring.
 
