@@ -66,6 +66,10 @@ Sign-in to the mail server uses a username and password over verified TLS. Some 
 | `outbox` | pending and uncertain deliveries with the last error |
 | `resolve ID --sent` or `--retry` | decides an uncertain delivery |
 | `resend ID` | sends a delivered invoice again, after confirmation or with `--yes` |
+| `check account NAME` | signs in and lists the available invoices, downloads nothing |
+| `check mail` | signs in to the mail server, sends nothing |
+| `check folder PATH` | tests whether PDFs can be stored there |
+| `runs` | recent runs and the last complete one without problems |
 | `test-mail` | sends a test message to the configured recipient |
 
 `--account NAME` limits `run`, `download`, `send`, `status` and `outbox` to one account. `--dry-run` previews `run`, `download` and `send`.

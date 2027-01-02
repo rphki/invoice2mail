@@ -42,6 +42,7 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 | `document_missing` | the portal lists an invoice without a usable PDF |
 | `document_conflict` | the portal lists different documents under one invoice number |
 | `download_failed` | the PDF could not be downloaded or compared |
+| `settings_invalid` | unsaved settings break a rule of the configuration |
 | `pdf_missing` | a PDF is missing in the archive or was changed |
 | `archive_conflict` | another file is in the place of this PDF |
 | `archive_failed` | the PDF is invalid or cannot be stored |
@@ -81,6 +82,7 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 | `portal_password` | `account`, `rejected`: whether the previous password was wrong | text |
 | `sms_code` | `account`. The SMS has been requested | text |
 | `mail_password` | `rejected` | text |
+| `settings` | | an object, see *Unsaved settings* |
 | `confirmation` | `topic`, `data`, and `text` in English | `true` or `false` |
 
 Topics are `resend` (send an invoice again) and `discard` (discard mail that the settings no longer permit, `code` names the cause). Without an answer of `true` nothing is changed.
@@ -101,9 +103,22 @@ Passwords and codes appear in no message, log or error. Input that is not unders
 | `run`, `download`, `send` | `accounts`, `problems` and `deliveries` as in the updates, `pending` and `uncertain` after the run, `interrupted` |
 | `status` | `accounts` with `since` (`null` if no longer configured) and `totals` (`null` without invoices), and `last_run` |
 | `status --list`, `outbox` | `invoices`. `path` is relative to the archive |
+| `runs` | `runs`, newest first, each with `result` as above or `null` if the run never finished, and `last_complete`: the last `run` over all accounts without problems. `code` is `null` in old entries |
+| `check account NAME` | `since`, `invoices` with date and number, `problems` of the listing |
+| `check mail` | empty |
+| `check folder PATH` | `path` resolved, `exists`, `empty`. A new archive needs an empty folder |
 | `resolve` | `id` and the new `status` |
 | `resend` | `id` and `delivery`, `null` if nothing was sent |
 | `test-mail` | `outcome` (`accepted`, `rejected`, `unknown`) and `recipient` |
+
+### Unsaved settings
+
+`check account NAME --draft` and `check mail --draft` need no configuration. They ask a question of the kind `settings` instead:
+
+- Account: `provider`, `username`, `since`
+- Mail: the keys of the `[mail]` section
+
+A check that works has the same effect on the keyring as a run: a password that the user entered is saved once it was accepted.
 
 ## Not available yet
 

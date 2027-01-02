@@ -112,6 +112,11 @@ impl<F: Fn(&Value) + Send + Sync> Prompt for Channel<F> {
         }
     }
 
+    async fn settings(&self) -> Result<Value> {
+        self.ask(json!({ "kind": "settings" }))
+            .ok_or_else(|| Reason::new(Code::Cancelled, "Cancelled by the user").into())
+    }
+
     async fn confirm(&self, question: &Question<'_>) -> Result<bool> {
         let (topic, data) = match &question.topic {
             Topic::Resend {

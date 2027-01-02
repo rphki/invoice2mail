@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Test the setup with `check account`, `check mail` and `check folder`, and list recent runs with `runs`.
 - Added `--json`, which exchanges progress, questions and results as [JSON messages](docs/app-interface.md) for the planned desktop app.
 - Documented the first run, recovery, backup and scheduling on macOS, Linux and Windows.
 - Added [an example configuration](config.example.toml) for invoice2mail.

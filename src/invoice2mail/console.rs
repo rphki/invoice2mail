@@ -4,10 +4,10 @@ use anyhow::Result;
 use chrono::Local;
 
 use super::mail::Outcome;
-use super::report::Overview;
+use super::report::{Overview, Runs};
 use super::results::{DeliveryOutcome, Reporter, RunResult, Update};
-use super::state::Invoice;
-use super::{Command, Request, delivery, mail, report, workflow};
+use super::state::{Invoice, Run};
+use super::{Check, Command, Request, check, delivery, mail, report, workflow};
 use crate::prompt::Prompt;
 
 /// Runs the command and prints its result. Returns false for exit code 1.
@@ -36,6 +36,14 @@ pub async fn execute(req: &Request, user: Option<&dyn Prompt>) -> Result<bool> {
                 println!("Nothing was sent.");
             }
             Ok(outcome == Some(DeliveryOutcome::Sent))
+        }
+        Command::Check(ref target) => {
+            check(req, target, user).await?;
+            Ok(true)
+        }
+        Command::Runs { limit } => {
+            runs(&report::runs(req, limit).await?);
+            Ok(true)
         }
         Command::TestMail => Ok(test_mail(req, mail::test(req, user).await?)),
     }
@@ -145,21 +153,70 @@ fn status(overview: &Overview) -> bool {
     }
     println!("Total: {} accounts", accounts.len());
     if let Some(run) = &overview.last_run {
-        let mode = if run.unattended {
-            "unattended"
-        } else {
-            "interactive"
-        };
-        println!(
-            "Last run: {}, {}, {mode}, {}",
-            run.started_at
-                .with_timezone(&Local)
-                .format("%Y-%m-%d %H:%M"),
-            run.command,
-            run.outcome
-        );
+        println!("Last run: {}", describe(run));
     }
     !overview.outstanding()
+}
+
+fn describe(run: &Run) -> String {
+    let mode = if run.unattended {
+        "unattended"
+    } else {
+        "interactive"
+    };
+    format!(
+        "{}, {}, {mode}, {}",
+        run.started_at
+            .with_timezone(&Local)
+            .format("%Y-%m-%d %H:%M"),
+        run.command,
+        run.outcome
+    )
+}
+
+fn runs(runs: &Runs) {
+    for run in &runs.recent {
+        println!("{}", describe(run));
+    }
+    println!(
+        "Last complete run without problems: {}",
+        runs.last_complete.as_ref().map_or("-".into(), describe)
+    );
+}
+
+async fn check(req: &Request, check: &Check, user: Option<&dyn Prompt>) -> Result<()> {
+    match check {
+        Check::Account { name, draft } => {
+            let found = check::account(req, name, *draft, user).await?;
+            for problem in &found.problems {
+                eprintln!("[{name}] {problem}");
+            }
+            for invoice in &found.invoices {
+                println!(
+                    "{}\t{}",
+                    invoice.issued_on,
+                    invoice.invoice_number.escape_default()
+                );
+            }
+            println!(
+                "Signed in. {} invoices since {}",
+                found.invoices.len(),
+                found.since
+            );
+        }
+        Check::Mail { draft } => {
+            check::mail(req, *draft, user).await?;
+            println!("Signed in to the mail server. Nothing was sent.");
+        }
+        Check::Folder { path } => {
+            let found = check::folder(path)?;
+            println!("PDFs can be stored in {}", found.path.display());
+            if !found.empty {
+                println!("The folder is not empty. A new archive needs an empty one.");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn list(rows: &[Invoice]) -> bool {

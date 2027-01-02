@@ -17,7 +17,10 @@ Implemented in small steps, each with its own pull request:
 - [x] `--json` with results and progress, see [the messages](../docs/app-interface.md)
 - [x] Stable codes for problems, blocked deliveries and errors. Still open: the saved `last_error` of an invoice has only a text, a code there needs a migration
 - [x] Questions, answers and cancelling over standard input
-- [ ] New commands, `--unattended` and `--log-file`
+- [x] `check` and `runs`
+- [ ] `--unattended` and `--log-file`
+- [ ] `settings show` and `settings save`
+- [ ] `forget`, `reset` and `update-database`
 
 ## Summary
 

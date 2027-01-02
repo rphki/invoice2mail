@@ -66,3 +66,17 @@ pub(super) async fn outbox(req: &Request) -> Result<Vec<Invoice>> {
     let mut reader = Reader::open(&req.config.state).await?;
     reader.outbox(req.account.as_deref()).await
 }
+
+pub struct Runs {
+    pub recent: Vec<Run>,
+    /// A complete `run` without problems. It can be older than the recent ones.
+    pub last_complete: Option<Run>,
+}
+
+pub(super) async fn runs(req: &Request, limit: u32) -> Result<Runs> {
+    let mut reader = Reader::open(&req.config.state).await?;
+    Ok(Runs {
+        recent: reader.runs(limit).await?,
+        last_complete: reader.last_complete_run().await?,
+    })
+}

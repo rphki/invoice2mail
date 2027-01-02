@@ -92,6 +92,19 @@ fn sample_invoice() -> Invoice {
     }
 }
 
+fn sample_run() -> Run {
+    Run {
+        id: 4,
+        command: "run".into(),
+        account: None,
+        unattended: true,
+        started_at: time(),
+        finished_at: Some(time()),
+        outcome: RunOutcome::Problems,
+        details: "{}".into(),
+    }
+}
+
 fn sample_overview() -> Overview {
     Overview {
         accounts: vec![
@@ -115,16 +128,7 @@ fn sample_overview() -> Overview {
                 }),
             },
         ],
-        last_run: Some(Run {
-            id: 4,
-            command: "run".into(),
-            account: None,
-            unattended: true,
-            started_at: time(),
-            finished_at: Some(time()),
-            outcome: RunOutcome::Problems,
-            details: String::new(),
-        }),
+        last_run: Some(sample_run()),
     }
 }
 
@@ -142,6 +146,25 @@ fn messages_match_the_documented_examples() {
         run(&reporter.result),
         status(&sample_overview()),
         invoices(&[sample_invoice()]),
+        runs(&Runs {
+            recent: vec![Run {
+                details: serde_json::to_string(&reporter.result).unwrap(),
+                ..sample_run()
+            }],
+            last_complete: None,
+        }),
+        account_check(&AccountCheck {
+            since: date(),
+            invoices: vec![crate::sources::Invoice {
+                external_id: "001".into(),
+                invoice_number: "001".into(),
+                issued_on: date(),
+            }],
+            problems: vec![Reason::new(
+                Code::DocumentMissing,
+                "Invoice dated 2026-08-01 has no usable document",
+            )],
+        }),
         json!({ "id": 7, "status": "sent" }),
         json!({ "id": 7, "delivery": delivery_outcome(&DeliveryOutcome::Sent) }),
         json!({ "id": 7, "delivery": null }),
@@ -192,6 +215,22 @@ async fn reports_and_decisions_return_data_and_success() -> Result<()> {
     let code = Reason::of(&error, Code::Failed).code;
     assert_eq!(code, Code::ConfirmationRequired);
     Ok(())
+}
+
+#[test]
+fn saved_runs_without_codes_or_result_stay_readable() {
+    let saved = json!({
+        "accounts": [], "problems": [{ "account": "a", "reason": "text" }],
+        "deliveries": [{ "account": "a", "id": 1, "outcome": { "blocked": "text" } }],
+        "notification_error": null, "pending": 1, "uncertain": 0,
+    });
+    let result = saved_result(&saved);
+    assert_eq!(result["problems"][0]["code"], Value::Null);
+    assert_eq!(
+        result["deliveries"][0]["delivery"],
+        json!({ "outcome": "blocked", "code": null, "reason": "text" })
+    );
+    assert_eq!(finished_run(&sample_run())["result"], Value::Null);
 }
 
 #[tokio::test]

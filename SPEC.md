@@ -146,6 +146,10 @@ invoice2mail [--config PATH] [--account NAME] [--dry-run] [--json] [COMMAND]
 | `invoice2mail resolve 42 --sent` | Mark an uncertain delivery complete after checking receipt manually |
 | `invoice2mail resolve 42 --retry` | Release an uncertain delivery for the next send |
 | `invoice2mail resend 42` | Explicitly send a previously sent invoice again to the original recipient |
+| `invoice2mail check account NAME` | Sign in and list the available invoices. Save a newly entered password once it is verified. Download nothing |
+| `invoice2mail check mail` | Sign in to the mail server. Send nothing |
+| `invoice2mail check folder PATH` | Store, compare and remove a test PDF in a temporary subfolder |
+| `invoice2mail runs` | Show recent runs and the last unfiltered `run` without problems |
 | `invoice2mail test-mail` | Send a clearly labeled test message without an invoice to the configured recipient |
 
 - `--account` restricts both phases of `run` and applies to `download`, `send`, `status`, and `outbox`. Reject unknown names. Single-invoice commands take the SQLite ID shown by `outbox` or `status --list`.
