@@ -90,7 +90,7 @@ pub struct Request {
     pub config: Config,
     pub account: Option<String>,
     pub dry_run: bool,
-    /// Another program shows the results to somebody who is present.
+    /// Another program shows the results and answers the questions.
     pub json: bool,
 }
 

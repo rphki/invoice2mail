@@ -41,7 +41,7 @@ Commands return data. `run`, `download`, `send` and `resend` also pass every `Up
 
 ## Questions to the user
 
-`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation. With `--json` nobody is asked yet, but the run counts as attended in the history and sends no notification.
+`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation. With `--json`, `json/channel.rs` writes the question and a thread reads the answers from standard input. The end of the input cancels an open question and stops the run like an interrupt.
 
 ## SMTP
 

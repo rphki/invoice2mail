@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added `--json`, which writes progress and results as [JSON messages](docs/app-interface.md) for the planned desktop app.
+- Added `--json`, which exchanges progress, questions and results as [JSON messages](docs/app-interface.md) for the planned desktop app.
 - Documented the first run, recovery, backup and scheduling on macOS, Linux and Windows.
 - Added [an example configuration](config.example.toml) for invoice2mail.
 - Archive O2 and Vodafone PDFs with `download`, preview with `download --dry-run` and inspect `status`, `status --list` or `outbox`.

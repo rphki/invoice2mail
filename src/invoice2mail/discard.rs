@@ -6,7 +6,7 @@ use super::Request;
 use super::delivery::{Obstacle, authorize};
 use super::results::{DeliveryOutcome, DeliveryResult, Reporter, Update};
 use super::state::{History, Invoice, Status};
-use crate::prompt::Prompt;
+use crate::prompt::{Prompt, Question, Topic};
 
 /// Queued mail of one account that is blocked for the same reason.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -19,7 +19,7 @@ struct Group {
 }
 
 impl Group {
-    fn question(&self, rows: &[Invoice]) -> String {
+    fn question(&self, rows: &[Invoice]) -> Question<'_> {
         let account = &self.account;
         let cause = match self.obstacle {
             Obstacle::Removed => format!("Account \"{account}\" was removed"),
@@ -51,7 +51,16 @@ impl Group {
         } else {
             "these mails"
         };
-        format!("{cause}, but {mail}.\nDiscard {these}? The PDFs stay in the archive.")
+        Question {
+            topic: Topic::Discard {
+                account,
+                cause: self.obstacle.reason().code,
+                recipient: self.recipient.as_deref(),
+                pending,
+                uncertain,
+            },
+            text: format!("{cause}, but {mail}.\nDiscard {these}? The PDFs stay in the archive."),
+        }
     }
 
     /// How to keep the mail instead of discarding it.

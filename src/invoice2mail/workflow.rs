@@ -45,8 +45,7 @@ pub(super) async fn run_with(
     user: Option<&dyn Prompt>,
     mut reporter: Reporter,
 ) -> Result<RunResult> {
-    // The app cannot answer questions yet, but it shows every error.
-    let unattended = user.is_none() && !req.json;
+    let unattended = user.is_none();
     let downloads = matches!(req.command, Command::Run | Command::Download);
     let sends = matches!(req.command, Command::Run | Command::Send);
     // Only these commands may contact SMTP. Somebody present sees the errors.
