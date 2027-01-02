@@ -36,7 +36,9 @@ fn documented_example_and_default_command() {
             .0,
         EXAMPLE.replace("\r\n", "\n")
     );
+    assert!(request(&["run", "--unattended"]).unwrap().unattended);
     let req = request(&[]).unwrap();
+    assert!(!req.unattended);
     assert_eq!(req.command, Command::Run);
     assert!(!req.dry_run);
     assert!(req.account.is_none());
@@ -98,6 +100,7 @@ fn invalid_usage_exits_with_two_before_execution() {
         &["--account", "o2-work", "resolve", "2", "--sent"],
         &["resend", "2", "--account", "o2-work"],
         &["status", "--dry-run"],
+        &["--json", "run", "--unattended"],
         &["--dry-run", "outbox"],
         &["test-mail", "--dry-run"],
         &["resolve", "42"],

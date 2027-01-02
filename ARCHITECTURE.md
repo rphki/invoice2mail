@@ -25,6 +25,8 @@ The Cargo package and executable are `invoice2mail`. [SPEC.md](SPEC.md) describe
 
 `directories::BaseDirs` supplies the home, configuration and local data directories, including Linux XDG overrides and separate Windows roaming and local roots. Relative archive and database paths start at the configuration file's parent. Each account receives a fixed inclusive start date. Mail settings accept single bare ASCII addresses. The effective notification address defaults to the sender and may equal the invoice recipient.
 
+`src/log.rs` copies the text output and the diagnostics to the file from `--log-file`. `Request::parse` opens it before it reads the configuration. Lines go through its macros `out!` and `err!`.
+
 ## Data flow
 
 1. `workflow.rs` opens one state writer and holds it across both phases. A preview uses an optional reader. `send`, `resolve` and `resend` never initialize a database. Each selected account authenticates through `src/credentials.rs` and lists invoices from its inclusive start date. A rejected session permits one fresh login. The retry skips items already processed in this run.
@@ -42,7 +44,7 @@ Commands return data. `run`, `download`, `send` and `resend` also pass every `Up
 
 ## Questions to the user
 
-`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation. With `--json`, `json/channel.rs` writes the question and a thread reads the answers from standard input. The end of the input cancels an open question and stops the run like an interrupt.
+`src/prompt.rs` defines how the program asks for a portal password, an SMS code, the SMTP password or a confirmation. `src/tty.rs` implements it for the terminal. `main.rs` passes `Option<&dyn Prompt>` down, and `None` means unattended: standard input is not a terminal, or `--unattended` is set. That one value controls prompts, SMS requests, the 30-second keyring limit and the failure notification. Another front end supplies its own implementation. With `--json`, `json/channel.rs` writes the question and a thread reads the answers from standard input. The end of the input cancels an open question and stops the run like an interrupt.
 
 ## SMTP
 

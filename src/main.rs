@@ -4,6 +4,7 @@ mod credentials;
 mod http;
 mod invoice2mail;
 mod keystore;
+mod log;
 mod prompt;
 mod reason;
 mod shutdown;
@@ -16,7 +17,7 @@ use reason::{Code, Reason};
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
+        .with_writer(|| log::Diagnostics)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("invoice2mail=info")),
@@ -36,6 +37,7 @@ async fn main() -> ExitCode {
         }
         Err(error) => {
             let _ = error.print();
+            log::record(format_args!("{error}"));
             return ExitCode::from(error.exit_code() as u8);
         }
     };
@@ -46,13 +48,13 @@ async fn main() -> ExitCode {
     }
 
     // The only place that decides whether somebody can answer questions.
-    let terminal = tty::Terminal::attached();
+    let terminal = tty::Terminal::attached().filter(|_| !request.unattended);
     let user = terminal.as_ref().map(|t| t as &dyn prompt::Prompt);
     match request.execute(user).await {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
-            eprintln!("Error: {error}");
+            err!("Error: {error}");
             ExitCode::from(1)
         }
     }

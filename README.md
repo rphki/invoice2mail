@@ -74,6 +74,8 @@ Sign-in to the mail server uses a username and password over verified TLS. Some 
 
 `--account NAME` limits `run`, `download`, `send`, `status` and `outbox` to one account. `--dry-run` previews `run`, `download` and `send`.
 
+`--unattended` states that nobody can answer questions, for scheduled runs. Without it, the program checks whether it has a terminal. `--log-file PATH` also writes the output to a file that only you can read, limited to about 2 MB.
+
 `--json` writes the progress and the result for [other programs](docs/app-interface.md) instead of text.
 
 Exit codes: 0 for success, 1 for errors or unresolved deliveries, 2 for invalid arguments or configuration. Treat the output as private.
@@ -176,10 +178,10 @@ WantedBy=timers.target
 
 ### Windows
 
-In PowerShell. The task runs only while you are logged on. Keep `< NUL`. Without it, the task window counts as a terminal: the program waits for input there and sends no failure message.
+In PowerShell. The task runs only while you are logged on. Keep `--unattended`. Without it, the task window counts as a terminal: the program waits for input there and sends no failure message.
 
 ```powershell
-$action = New-ScheduledTaskAction -Execute cmd.exe -Argument '/c ""C:\Tools\invoice2mail.exe" < NUL"'
+$action = New-ScheduledTaskAction -Execute C:\Tools\invoice2mail.exe -Argument "--unattended --log-file `"$env:LOCALAPPDATA\invoice2mail\invoice2mail.log`""
 $trigger = New-ScheduledTaskTrigger -Daily -At 9am
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable
 Register-ScheduledTask -TaskName invoice2mail -Action $action -Trigger $trigger -Settings $settings
