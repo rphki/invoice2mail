@@ -58,10 +58,12 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Nobody can answer questions in this mode yet, so nothing asks for them.
+/// Somebody is present and answers through the app, so the run counts as attended.
 async fn run_json(request: &Request) -> ExitCode {
     json::write(&json::start());
-    let (ok, result) = match json::execute(request, None, json::write).await {
+    let input = std::io::BufReader::new(std::io::stdin());
+    let user = json::Channel::new(input, json::write, shutdown::request);
+    let (ok, result) = match json::execute(request, Some(&user), json::write).await {
         Ok(result) => result,
         Err(error) => {
             let reason = Reason::of(&error, Code::Failed);

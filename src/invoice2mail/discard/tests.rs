@@ -143,7 +143,7 @@ async fn earlier_discards_remain_if_a_later_question_is_declined() -> Result<()>
         async fn secret(&self, secret: crate::prompt::Secret<'_>) -> Result<secrecy::SecretString> {
             self.0.secret(secret).await
         }
-        async fn confirm(&self, question: &str) -> Result<bool> {
+        async fn confirm(&self, question: &Question<'_>) -> Result<bool> {
             self.0.confirm(question).await?;
             Ok(self.0.asked.lock().unwrap().len() == 1)
         }

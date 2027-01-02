@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use inquire::{Confirm, Password, PasswordDisplayMode};
 use secrecy::SecretString;
 
-use crate::prompt::{Prompt, Secret};
+use crate::prompt::{Prompt, Question, Secret};
 
 pub struct Terminal;
 
@@ -36,7 +36,7 @@ impl Prompt for Terminal {
         Ok(SecretString::from(raw))
     }
 
-    async fn confirm(&self, question: &str) -> Result<bool> {
-        Ok(Confirm::new(question).with_default(false).prompt()?)
+    async fn confirm(&self, question: &Question<'_>) -> Result<bool> {
+        Ok(Confirm::new(&question.text).with_default(false).prompt()?)
     }
 }

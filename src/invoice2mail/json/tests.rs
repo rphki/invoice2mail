@@ -10,7 +10,10 @@ use crate::invoice2mail::state::{RunOutcome, Totals};
 use crate::reason::{Code, Reason};
 
 /// The tests of the app read the same file.
-const EXAMPLES: &str = include_str!("../../../docs/app-interface-examples.jsonl");
+pub(super) const EXAMPLES: &str = include_str!("../../../docs/app-interface-examples.jsonl");
+
+/// The tests of the channel compare these lines.
+const QUESTION: &str = r#""type":"question""#;
 
 fn date() -> NaiveDate {
     "2026-08-01".parse().unwrap()
@@ -150,7 +153,10 @@ fn messages_match_the_documented_examples() {
     messages.push(failure("configuration", "Missing effective since date"));
 
     let actual: Vec<String> = messages.iter().map(Value::to_string).collect();
-    let expected: Vec<&str> = EXAMPLES.lines().collect();
+    let expected: Vec<&str> = EXAMPLES
+        .lines()
+        .filter(|line| !line.contains(QUESTION))
+        .collect();
     assert_eq!(actual, expected, "\n{}", actual.join("\n"));
 }
 

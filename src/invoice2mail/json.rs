@@ -15,6 +15,9 @@ use super::state::{Invoice, Run, Status};
 use super::{Command, Request, delivery, workflow};
 use crate::prompt::Prompt;
 
+mod channel;
+pub use channel::Channel;
+
 /// Raised only by changes that an older app cannot handle.
 const INTERFACE: u32 = 1;
 

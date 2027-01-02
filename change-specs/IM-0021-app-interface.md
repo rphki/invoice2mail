@@ -16,7 +16,7 @@ Implemented in small steps, each with its own pull request:
 - [x] Mail addresses may be equal
 - [x] `--json` with results and progress, see [the messages](../docs/app-interface.md)
 - [x] Stable codes for problems, blocked deliveries and errors. Still open: the saved `last_error` of an invoice has only a text, a code there needs a migration
-- [ ] Questions, answers and cancelling over standard input
+- [x] Questions, answers and cancelling over standard input
 - [ ] New commands, `--unattended` and `--log-file`
 
 ## Summary

@@ -28,6 +28,7 @@ pub enum Code {
     MailServerFailed,
     MessageTooLarge,
     ConfirmationRequired,
+    Cancelled,
     Busy,
     HistoryMissing,
     Failed,

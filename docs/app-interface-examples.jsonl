@@ -23,3 +23,9 @@
 {"data":{"outcome":"rejected","recipient":"receipts@example.org","smtp":550},"success":true,"type":"result"}
 {"data":{"outcome":"unknown","recipient":"receipts@example.org"},"success":true,"type":"result"}
 {"error":{"code":"configuration","message":"Missing effective since date"},"success":false,"type":"result"}
+{"account":"o2-work","kind":"portal_password","question":1,"rejected":false,"type":"question"}
+{"account":"o2-work","kind":"portal_password","question":2,"rejected":true,"type":"question"}
+{"account":"o2-work","kind":"sms_code","question":3,"type":"question"}
+{"kind":"mail_password","question":4,"rejected":false,"type":"question"}
+{"data":{"id":7,"number":"001","recipient":"receipts@example.org"},"kind":"confirmation","question":1,"text":"Send again?","topic":"resend","type":"question"}
+{"data":{"account":"o2-work","code":"account_removed","pending":1,"recipient":null,"uncertain":0},"kind":"confirmation","question":1,"text":"Account \"o2-work\" was removed, but 1 invoice is still waiting to be sent.\nDiscard this mail? The PDFs stay in the archive.","topic":"discard","type":"question"}

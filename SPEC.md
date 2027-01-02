@@ -153,7 +153,7 @@ invoice2mail [--config PATH] [--account NAME] [--dry-run] [--json] [COMMAND]
 - `resend` requires confirmation showing the invoice number and recipient, or `--yes`. Apply the usual delivery checks. `resolve` never sends mail. A successful `test-mail` only verifies SMTP acceptance.
 - Print per-account results and a final summary. Send diagnostics to stderr. Exit with `0` on success, `1` on operational failures or unresolved deliveries in scope, and `2` on invalid arguments or configuration. Intentionally queued mail after `download` is expected.
 
-- `--json` applies to every command and is meant for the desktop app. It writes progress and the result as [JSON messages](docs/app-interface.md) and keeps the exit codes. Somebody is present, so a failed run sends no notification.
+- `--json` applies to every command and is meant for the desktop app. It writes progress and the result as [JSON messages](docs/app-interface.md) and keeps the exit codes. Somebody is present and answers questions through the app, so a failed run sends no notification.
 
 For a first run, open a terminal in your desktop session. The first download prompts for missing portal passwords and any required SMS code. Inspect the queue before sending. The first delivery prompts for the SMTP password.
 

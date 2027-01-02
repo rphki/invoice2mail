@@ -6,7 +6,8 @@
 
 ## Rules
 
-- One process per command. Standard output carries one JSON object per line: `start`, any number of `update` and one `result`. Diagnostics go to standard error and are not part of the interface.
+- One process per command. Standard output carries one JSON object per line: `start`, any number of `update` and `question` and one `result`. Standard input carries the answers, also one JSON object per line. Diagnostics go to standard error and are not part of the interface.
+- Keep standard input open until the `result` arrives. If it ends earlier, the app counts as gone: the program finishes the current invoice and stops, and an open question counts as cancelled.
 - If the process ends without a `result`, it was stopped or crashed. Query `status` and `outbox` afterwards.
 - `--help` and `--version` print text as usual.
 - New message kinds, fields, codes and values can be added at any time. Ignore what you do not know. Only an incompatible change raises `interface`.
@@ -18,6 +19,7 @@
 |---|---|
 | `start` | `program`: version of the program, `interface`: version of these messages |
 | `update` | `kind` and `data`, see below |
+| `question` | `question`: its number, `kind`, and the fields below |
 | `result` | `success`, and either `data` or `error` with `code` and `message` |
 
 `success` means the same as exit code 0. It is `false` with `data` if the command worked but something needs attention, for example a pending delivery. `error` means that the command could not run or had to stop.
@@ -52,6 +54,7 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 | `mail_server_failed` | other failure at the mail server, such as no connection |
 | `message_too_large` | the PDF exceeds the size limit |
 | `confirmation_required` | the command needs a confirmation |
+| `cancelled` | the user cancelled a question |
 | `busy` | another run is active |
 | `history_missing` | there is no database yet |
 | `failed` | anything else |
@@ -71,6 +74,26 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 | `kept` | the user kept blocked mail, which ends the command. `remedy` permits it again |
 | `notification_failed` | the failure notification could not be sent |
 
+### Questions and input
+
+| `kind` | Fields | Answer |
+|---|---|---|
+| `portal_password` | `account`, `rejected`: whether the previous password was wrong | text |
+| `sms_code` | `account`. The SMS has been requested | text |
+| `mail_password` | `rejected` | text |
+| `confirmation` | `topic`, `data`, and `text` in English | `true` or `false` |
+
+Topics are `resend` (send an invoice again) and `discard` (discard mail that the settings no longer permit, `code` names the cause). Without an answer of `true` nothing is changed.
+
+The program waits for the answer. There is never more than one open question.
+
+| Input | Meaning |
+|---|---|
+| `{"type":"answer","question":1,"answer":"…"}` | answers question 1. `null` means that the user cancelled it |
+| `{"type":"cancel"}` | finish the current invoice and stop, like Ctrl+C. An open question counts as cancelled. Later input is ignored |
+
+Passwords and codes appear in no message, log or error. Input that is not understood is ignored.
+
 ### Results
 
 | Command | `data` |
@@ -84,5 +107,4 @@ Errors, the update `problem` and the outcomes `blocked` and `would_block` carry 
 
 ## Not available yet
 
-- **Questions.** The program cannot ask for a password, an SMS code or a confirmation in this mode. It reports missing credentials as a problem, never requests an SMS, and `resend` needs `--yes`. Blocked mail stays queued without a question.
 - **Codes in `last_error`.** The invoices of `outbox` and `status --list` carry only the text of the last failure.

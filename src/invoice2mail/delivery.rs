@@ -6,7 +6,7 @@ use super::config::{Config, Mail};
 use super::mail::{self, Encoded, Mailer, Outcome, Pdf, Post};
 use super::results::{DeliveryOutcome, DeliveryResult, Reporter, Update};
 use super::state::{Event, History, Invoice, Status, Writer};
-use crate::prompt::Prompt;
+use crate::prompt::{Prompt, Question, Topic};
 use crate::reason::{Code, Reason};
 use crate::shutdown;
 use crate::sources::SourceKind;
@@ -232,11 +232,18 @@ async fn resend_with(
                 "Confirmation required. Use a terminal or pass --yes.",
             )
         })?;
-        let question = format!(
-            "Send invoice {} again to {}?",
-            row.number.escape_default(),
-            row.recipient.as_deref().unwrap_or("-")
-        );
+        let recipient = row.recipient.as_deref().unwrap_or("-");
+        let question = Question {
+            topic: Topic::Resend {
+                id,
+                number: &row.number,
+                recipient,
+            },
+            text: format!(
+                "Send invoice {} again to {recipient}?",
+                row.number.escape_default()
+            ),
+        };
         if !user.confirm(&question).await? {
             return Ok(None);
         }
